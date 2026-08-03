@@ -109,7 +109,8 @@ def test_scene_based_srt_uses_storyboard_timeline_and_turkish_text() -> None:
     assert "00:00:00,000 --> 00:00:01,250" in srt
     assert "Birinci sahne anlatımı." in srt
     assert "00:00:01,400 --> 00:00:03,400" in srt
-    assert "İkinci sahne biraz daha uzun anlatım." in srt
+    # Altyazı satırlara sarılıyor; metnin kendisi bozulmadan geçmeli.
+    assert "İkinci sahne biraz daha uzun anlatım." in srt.replace("\n", " ")
 
 
 def test_srt_timestamp_rounds_to_milliseconds() -> None:

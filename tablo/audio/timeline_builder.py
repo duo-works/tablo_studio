@@ -92,39 +92,237 @@ def format_srt_timestamp(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 
-def _wrap_caption(text: str, max_chars: int = 42) -> str:
+# 1080 px genişlikte, 90 px yan boşlukla, 56 px Arial Bold ile bir satıra
+# rahat sığan karakter sayısı. Daha uzunu ekranın kenarına dayanıyor.
+MAX_CAPTION_LINE_CHARS = 32
+MAX_CAPTION_LINES = 2
+MAX_CAPTION_CHARS = MAX_CAPTION_LINE_CHARS * MAX_CAPTION_LINES
+
+# Bundan kısa bir altyazı okunamadan kayboluyor; parçası olduğu bloğa katılır.
+MIN_CAPTION_SECONDS = 0.9
+
+# Cümle sonu: noktalama + boşluk. Rakamdan sonra gelen nokta cümleyi BİTİRMEZ —
+# "17. yüzyıl" ve "1838. yıl" gibi sıra sayıları altyazıyı "17." / "yüzyıl" diye
+# ikiye bölüyordu.
+_SENTENCE_END = re.compile(r"(?<![0-9])[.!?…]+(?=\s|$)")
+_CLAUSE_SPLIT = re.compile(r"[^,;:]+(?:[,;:]+|$)")
+
+
+def _split_sentences(text: str) -> list[str]:
+    sentences: list[str] = []
+    cursor = 0
+    for match in _SENTENCE_END.finditer(text):
+        piece = text[cursor : match.end()].strip()
+        if piece:
+            sentences.append(piece)
+        cursor = match.end()
+    tail = text[cursor:].strip()
+    if tail:
+        sentences.append(tail)
+    return sentences
+
+
+def _chunk_by_words(text: str, limit: int) -> list[str]:
+    """Uzun bir parçayı kelime sınırından, parçaları DENGELİ tutarak böler.
+
+    Düz açgözlü bölme son parçayı yetim bırakıyordu ("…tuvale" + "aktardı.");
+    ekranda tek kelimelik, yarım saniyelik bir altyazı olarak görünüyordu. Önce
+    kaç parça gerektiği hesaplanır, sonra hedef uzunluk o sayıya bölünür.
+    """
     words = text.split()
     if not words:
-        return ""
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = f"{current} {word}".strip()
-        if current and len(candidate) > max_chars and len(lines) < 1:
-            lines.append(current)
-            current = word
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
-    return "\n".join(lines[:2])
+        return []
+    parts_needed = max(1, -(-len(text) // limit))
+    longest_word = max(len(word) for word in words)
+    target = max(-(-len(text) // parts_needed), longest_word)
+
+    def greedy(width: int) -> list[str]:
+        chunks, current = [], ""
+        for word in words:
+            candidate = f"{current} {word}".strip()
+            if current and len(candidate) > width:
+                chunks.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
+            chunks.append(current)
+        return chunks
+
+    # Geniş satır daima daha az parça verir. Bu yüzden en dengeli sonuç, gereken
+    # parça sayısına ulaşan EN DAR genişliktir. Doğrudan `limit` ile bölmek son
+    # parçayı yetim bırakıyordu ("…tuvale" + "aktardı."); doğrudan ortalama ile
+    # bölmek ise kelime sınırları yüzünden fazladan parça üretiyordu.
+    for width in range(target, limit + 1):
+        chunks = greedy(width)
+        if len(chunks) <= parts_needed:
+            return chunks
+    return greedy(limit)
+
+
+def _wraps_within_limit(text: str) -> bool:
+    return len(_chunk_by_words(text, MAX_CAPTION_LINE_CHARS)) <= MAX_CAPTION_LINES
+
+
+def _enforce_wrap(units: list[str]) -> list[str]:
+    """İki satıra sığmayan parçaları böler.
+
+    Karakter sayısı sınırın altında olsa bile kelime sınırları yüzünden satırlar
+    dolmayabiliyor: 63 karakterlik bir cümle 32'lik satırlara üç satır olarak
+    yerleşiyordu. Bu yüzden ölçüt karakter sayısı değil, gerçek sarma sonucu.
+    """
+    result: list[str] = []
+    for unit in units:
+        if _wraps_within_limit(unit):
+            result.append(unit)
+            continue
+        limit = MAX_CAPTION_CHARS
+        pieces = [unit]
+        while limit > MAX_CAPTION_LINE_CHARS and not all(
+            _wraps_within_limit(piece) for piece in pieces
+        ):
+            limit -= 4
+            pieces = _chunk_by_words(unit, limit)
+        result.extend(pieces)
+    return result
+
+
+def split_caption_units(text: str, limit: int = MAX_CAPTION_CHARS) -> list[str]:
+    """Sahne anlatımını ekrana sığan altyazı parçalarına böler.
+
+    Sahne başına TEK altyazı bloğu üretmek 10+ saniyelik sahnelerde ekranın alt
+    yarısını kaplayan 5-6 satırlık bir metin duvarı bırakıyordu: tablo
+    görünmüyor, izleyici okumaya çalışırken görüntüyü kaçırıyordu.
+
+    Bölme sırası anlamı korumak üzere kademeli: önce cümle, sığmazsa cümle içi
+    (virgül/noktalı virgül), o da sığmazsa kelime. Böylece kesme noktaları
+    okurken doğal duraklamalara denk geliyor.
+    """
+    stripped = " ".join(text.split())
+    if not stripped:
+        return []
+
+    units: list[str] = []
+    for sentence in _split_sentences(stripped):
+        if len(sentence) <= limit:
+            units.append(sentence)
+            continue
+        # Cümle uzun: cümle içi parçaları sığdığı kadar birleştirerek topla.
+        buffer = ""
+        for clause_match in _CLAUSE_SPLIT.finditer(sentence):
+            clause = clause_match.group().strip()
+            if not clause:
+                continue
+            candidate = f"{buffer} {clause}".strip()
+            if buffer and len(candidate) > limit:
+                units.append(buffer)
+                buffer = clause
+            else:
+                buffer = candidate
+            while len(buffer) > limit:
+                # `limit` geçilir, ortalama değil: dengelemeyi `_chunk_by_words`
+                # kendi içinde yapıyor. Ortalamayı doğrudan geçmek gereğinden
+                # fazla parça üretip son parçayı tek kelime bırakıyordu.
+                pieces = _chunk_by_words(buffer, limit)
+                units.extend(pieces[:-1])
+                buffer = pieces[-1]
+        if buffer:
+            units.append(buffer)
+    return _enforce_wrap(units)
+
+
+def _wrap_caption(text: str, max_chars: int = MAX_CAPTION_LINE_CHARS) -> str:
+    """Parçayı satırlara sarar.
+
+    Metin asla kırpılmaz: eski `lines[:2]` kırpması taşan kısmı tek uzun satır
+    olarak bırakıyor ve ekranın dışına taşırıyordu. Parçalar `_enforce_wrap`
+    sayesinde zaten iki satıra sığacak uzunlukta geliyor.
+    """
+    return "\n".join(_chunk_by_words(text, max_chars))
+
+
+def _merge_short_units(units: list[str], span: float) -> list[str]:
+    """Ekranda okunamayacak kadar kısa kalacak parçaları komşusuna katar.
+
+    Yalnızca ÖNCEKİNE katmak yetmiyordu: sahnenin ilk parçası ("Turner,") 0.5
+    saniyelik yetim bir altyazı olarak kalıyordu. Bu yüzden ileri birleştirme de
+    denenir. Ölçüt karakter sayısı değil gerçek sarma sonucu — 64 karakterlik
+    bir birleşim kelime sınırları yüzünden üç satıra taşabiliyor.
+    """
+    merged = list(units)
+    while len(merged) > 1:
+        total = sum(len(unit) for unit in merged)
+        index = next(
+            (
+                i
+                for i, unit in enumerate(merged)
+                if span * len(unit) / total < MIN_CAPTION_SECONDS
+            ),
+            None,
+        )
+        if index is None:
+            break
+
+        options: list[tuple[int, str]] = []
+        if index > 0:
+            options.append((index - 1, f"{merged[index - 1]} {merged[index]}"))
+        if index < len(merged) - 1:
+            options.append((index, f"{merged[index]} {merged[index + 1]}"))
+        usable = [pair for pair in options if _wraps_within_limit(pair[1])]
+        if not usable:
+            # Birleştirmek altyazıyı taşırırdı; kısa kalması daha az kötü.
+            break
+        at, text = min(usable, key=lambda pair: len(pair[1]))
+        merged[at : at + 2] = [text]
+    return merged
+
+
+def scene_caption_cues(scene) -> list[tuple[float, float, str]]:
+    """Bir sahnenin altyazı parçalarını sahne süresine yayar.
+
+    Süre karakter sayısıyla orantılı dağıtılır; sahnenin başlangıç ve bitişi
+    değişmez, yani ses-görüntü hizası etkilenmez.
+    """
+    if scene.start_time is None or scene.end_time is None:
+        raise ValueError(f"{scene.scene_id}: timeline henüz oluşturulmamış")
+
+    units = split_caption_units(scene.narration)
+    span = max(scene.end_time - scene.start_time, 0.0)
+    if not units or span <= 0:
+        return [(scene.start_time, scene.end_time, _wrap_caption(scene.narration))]
+
+    merged = _merge_short_units(units, span)
+    total_chars = sum(len(unit) for unit in merged)
+
+    cues: list[tuple[float, float, str]] = []
+    elapsed = scene.start_time
+    for index, unit in enumerate(merged):
+        # Son parça sahnenin bitişine kilitlenir; yuvarlama artığı birikmesin.
+        end = (
+            scene.end_time
+            if index == len(merged) - 1
+            else elapsed + span * len(unit) / total_chars
+        )
+        cues.append((_round_time(elapsed), _round_time(end), _wrap_caption(unit)))
+        elapsed = end
+    return cues
 
 
 def generate_scene_srt(storyboard: Storyboard) -> str:
     blocks: list[str] = []
-    for index, scene in enumerate(sorted(storyboard.scenes, key=lambda s: s.order), 1):
-        if scene.start_time is None or scene.end_time is None:
-            raise ValueError(f"{scene.scene_id}: timeline henüz oluşturulmamış")
-        blocks.append(
-            "\n".join(
-                [
-                    str(index),
-                    f"{format_srt_timestamp(scene.start_time)} --> "
-                    f"{format_srt_timestamp(scene.end_time)}",
-                    _wrap_caption(scene.narration),
-                ]
+    counter = 0
+    for scene in sorted(storyboard.scenes, key=lambda s: s.order):
+        for start, end, text in scene_caption_cues(scene):
+            counter += 1
+            blocks.append(
+                "\n".join(
+                    [
+                        str(counter),
+                        f"{format_srt_timestamp(start)} --> {format_srt_timestamp(end)}",
+                        text,
+                    ]
+                )
             )
-        )
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 
 
