@@ -4,7 +4,7 @@ REM Normal MoneyPrinterTurbo WebUI 8501'de calisirken bu 8510'da calisir.
 
 setlocal
 set "TABLO_ROOT=%~dp0"
-set "MPT_PYTHON=%TABLO_ROOT%..\deneme1\MoneyPrinterTurbo\venv\Scripts\python.exe"
+set "MPT_PYTHON=%TABLO_ROOT%..\MoneyPrinterTurbo\venv\Scripts\python.exe"
 
 if not exist "%MPT_PYTHON%" (
     echo [HATA] MoneyPrinterTurbo venv bulunamadi:

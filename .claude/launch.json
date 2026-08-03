@@ -3,7 +3,7 @@
   "configurations": [
     {
       "name": "tablo-webui",
-      "runtimeExecutable": "C:/Users/Ömer/Desktop/vid/deneme1/MoneyPrinterTurbo/venv/Scripts/python.exe",
+      "runtimeExecutable": "C:/Users/Ömer/Desktop/vid/video-uretim/MoneyPrinterTurbo/venv/Scripts/python.exe",
       "runtimeArgs": [
         "-m",
         "streamlit",

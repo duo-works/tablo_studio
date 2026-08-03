@@ -4,7 +4,7 @@
 
 [mpt]
 # MoneyPrinterTurbo kurulumunun yolu. Boş bırakılırsa otomatik aranır.
-root = "C:/Users/Ömer/Desktop/vid/deneme1/MoneyPrinterTurbo"
+root = "C:/Users/Ömer/Desktop/vid/video-uretim/MoneyPrinterTurbo"
 
 [vision]
 # Görsel bölge analizi için yerel Ollama modeli.
