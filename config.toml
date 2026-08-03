@@ -1,0 +1,69 @@
+# Tablo Modu yapılandırması
+# MoneyPrinterTurbo'nun config.toml'u BURADAN OKUNMAZ ve DEĞİŞTİRİLMEZ.
+# LLM / ses / altyazı ayarları MPT'nin kendi config.toml'undan gelir.
+
+[mpt]
+# MoneyPrinterTurbo kurulumunun yolu. Boş bırakılırsa otomatik aranır.
+root = "C:/Users/Ömer/Desktop/vid/deneme1/MoneyPrinterTurbo"
+
+[vision]
+# Görsel bölge analizi için yerel Ollama modeli.
+# Düşük donanımda "qwen2.5vl:3b" kullanın (daha az VRAM, daha hızlı).
+model = "qwen2.5vl:7b"
+base_url = "http://127.0.0.1:11434"
+timeout = 600
+min_regions = 7
+max_regions = 12
+# Ollama yoksa uygulama çökmez; kompozisyon tabanlı yedek tespit devreye girer.
+allow_fallback = true
+
+[voice]
+# Seslendirme. "MultilingualNeural" serisi Türkçeyi de okur ve tonlaması
+# tr-TR-AhmetNeural'e göre çok daha doğaldır — robotik tını oradan geliyordu.
+# Alternatifler: en-US-AndrewMultilingualNeural-Male, en-US-EmmaMultilingualNeural-Female,
+# en-US-AvaMultilingualNeural-Female, tr-TR-AhmetNeural-Male
+default_voice = "de-DE-FlorianMultilingualNeural-Male"
+default_rate = 1.0
+gap_seconds = 0.15
+
+[search]
+# Kullanılacak müze sağlayıcıları (öncelik sırasıyla).
+providers = ["met", "artic"]
+
+# Sağlayıcı başına incelenecek ham eser sayısı.
+per_provider_fetch = 40
+
+# Arayüzde gösterilecek aday sayısı (MD: en az 5).
+display_count = 5
+
+# 1080x1920 render için alt sınırlar. Kırpma sonrası bile net kalmalı.
+min_width = 1200
+min_height = 1200
+min_megapixels = 2.0
+
+# 9:16 dikey kırpmaya uygunluk sınırları (genişlik / yükseklik).
+max_aspect_ratio = 3.0
+min_aspect_ratio = 0.25
+
+request_timeout = 20
+max_retries = 3
+probe_image_size = true
+probe_timeout = 15
+
+# API cevaplarının disk cache süresi (saat). 0 = süresiz.
+cache_ttl_hours = 168
+
+# Kullanıcı konu girmediğinde rastgele seçilecek temalar.
+# Aşama 2'de LLM bu listeyi zenginleştirecek.
+auto_topics = [
+    "gladiator combat roman arena",
+    "mythological scene greek gods",
+    "battle painting cavalry charge",
+    "peasant wedding village feast",
+    "biblical judgement scene",
+    "shipwreck storm at sea",
+    "market scene daily life",
+    "coronation ceremony court",
+    "siege of the city",
+    "carnival festival crowd",
+]

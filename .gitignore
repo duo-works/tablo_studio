@@ -1,0 +1,17 @@
+# Uretilen projeler ve API onbellegi
+storage/tablo_projects/
+storage/cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+venv/
+.venv/
+
+# Yerel yapilandirma (MPT yolu makineye ozel)
+config.local.toml
+
+# Claude Code yerel ayarlari
+.claude/settings.local.json
