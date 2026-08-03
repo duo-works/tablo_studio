@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from tablo.artwork_downloader import ensure_artwork_files, image_size
+from tablo.audio.external_audio import apply_external_narration
 from tablo.audio.mpt_voice_adapter import MPTVoiceAdapter
 from tablo.audio.timeline_builder import synthesize_storyboard_audio
 from tablo.config import load_config
@@ -104,8 +105,18 @@ def run_auto_pipeline(
     force: bool = False,
     on_progress: Optional[ProgressCallback] = None,
     voice_adapter=None,
+    # Bu adımdan sonra dur. "eslestirme" verildiğinde kadrajlar hesaplanmış
+    # ama ses üretilmemiş bir proje kalır — dışarıda seslendirme yaptırıp
+    # `external_audio` ile geri dönmek için kullanılır.
+    stop_after: Optional[str] = None,
+    # Dolu ise TTS hiç çalıştırılmaz; bu dosya anlatım olarak kullanılır.
+    external_audio: Optional[Path] = None,
+    external_align: str = "auto",
+    whisper_model: str = "small",
 ) -> AutoResult:
     """Konudan final.mp4'e kadar tüm akışı çalıştırır."""
+    if stop_after is not None and stop_after not in dict(STEPS):
+        raise ValueError(f"Bilinmeyen adım: {stop_after}")
     voice_cfg = load_config().voice
     voice_name = voice_name or voice_cfg.default_voice
     voice_rate = voice_cfg.default_rate if voice_rate is None else voice_rate
@@ -121,6 +132,9 @@ def run_auto_pipeline(
     def skip(step: str, detail: str) -> None:
         report(step, f"atlandı — {detail}")
         result.skipped.append(step)
+
+    def halt(step: str) -> bool:
+        return stop_after == step
 
     # ------------------------------------------------------------- 1. arama
     # Eser zaten seçiliyse aramaya hiç çıkılmaz: aksi hâlde yarıda kalmış bir
@@ -148,6 +162,9 @@ def run_auto_pipeline(
     else:
         skip("arama", "adaylar zaten kayıtlı")
 
+    if halt("arama"):
+        return result
+
     # ------------------------------------------------------------- 2. seçim
     if manager.project.selected_artwork is None or force:
         report("secim")
@@ -167,6 +184,9 @@ def run_auto_pipeline(
 
     candidate = manager.project.selected_artwork
 
+    if halt("secim"):
+        return result
+
     # -------------------------------------------------------- 3. araştırma
     pack = manager.load_sources()
     research = manager.load_research()
@@ -180,6 +200,9 @@ def run_auto_pipeline(
         report("arastirma", f"{len(research.facts)} doğrulanmış bilgi")
     else:
         skip("arastirma", f"{len(research.facts)} bilgi kayıtlı")
+
+    if halt("arastirma"):
+        return result
 
     # ----------------------------------------------------------- 4. senaryo
     storyboard = manager.load_storyboard()
@@ -196,6 +219,9 @@ def run_auto_pipeline(
         report("senaryo", f"{len(storyboard.scenes)} sahne")
     else:
         skip("senaryo", f"{len(storyboard.scenes)} sahne kayıtlı")
+
+    if halt("senaryo"):
+        return result
 
     # ---------------------------------------------------------- 5. bölgeler
     try:
@@ -229,6 +255,9 @@ def run_auto_pipeline(
     else:
         skip("bolgeler", f"{len(region_set.regions)} bölge kayıtlı")
 
+    if halt("bolgeler"):
+        return result
+
     # ------------------------------------------------------- 6. eşleştirme
     needs_matching = force or any(
         scene.region_id is None or scene.camera.start_crop is None
@@ -250,9 +279,28 @@ def run_auto_pipeline(
     else:
         skip("eslestirme", "kadrajlar zaten hesaplanmış")
 
+    if halt("eslestirme"):
+        return result
+
     # -------------------------------------------------------------- 7. ses
     narration = manager.root / "audio" / "narration.mp3"
-    if _audio_is_stale(manager, storyboard, narration) or force:
+    # Dışarıdan ses verildiyse tazelik kontrolü atlanır: kullanıcı dosyayı
+    # bilerek verdi, "zaten ses var" diye yok saymak sessiz bir hata olurdu.
+    if external_audio is not None:
+        report("ses", f"dış ses hizalanıyor ({external_audio.name})")
+        try:
+            timeline = apply_external_narration(
+                storyboard,
+                manager,
+                external_audio,
+                method=external_align,
+                whisper_model=whisper_model,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise AutoPipelineError("ses", f"{type(exc).__name__}: {exc}") from exc
+        result.warnings.extend(timeline.warnings)
+        report("ses", f"{timeline.total_duration:.1f} sn ({len(storyboard.scenes)} sahne)")
+    elif _audio_is_stale(manager, storyboard, narration) or force:
         report("ses")
         try:
             timeline = synthesize_storyboard_audio(
@@ -272,6 +320,9 @@ def run_auto_pipeline(
         report("ses", f"{timeline.total_duration:.1f} sn")
     else:
         skip("ses", "seslendirme kayıtlı")
+
+    if halt("ses"):
+        return result
 
     # ------------------------------------------------------------ 8. video
     report("video")
