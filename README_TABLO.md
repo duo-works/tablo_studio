@@ -23,7 +23,7 @@ Sonuç:
 ## Çalıştırma
 
 ```bash
-cd C:/Users/Ömer/Desktop/vid/tablo_studio && ./run_webui.cmd
+cd C:/Users/Ömer/Desktop/vid/video-uretim/tablo_studio && ./run_webui.cmd
 ```
 
 Tarayıcıda <http://localhost:8510> açılır. Kendi venv'i yoktur — MPT'nin
@@ -44,13 +44,13 @@ kaldığı yerden devam eder.
 Testler:
 
 ```bash
-cd C:/Users/Ömer/Desktop/vid/tablo_studio && ../deneme1/MoneyPrinterTurbo/venv/Scripts/python.exe -m pytest tests -q
+cd C:/Users/Ömer/Desktop/vid/video-uretim/tablo_studio && ../MoneyPrinterTurbo/venv/Scripts/python.exe -m pytest tests -q
 ```
 
 Canlı müze API'lerine çıkan testler için:
 
 ```bash
-cd C:/Users/Ömer/Desktop/vid/tablo_studio && ../deneme1/MoneyPrinterTurbo/venv/Scripts/python.exe -m pytest tests -q -m live
+cd C:/Users/Ömer/Desktop/vid/video-uretim/tablo_studio && ../MoneyPrinterTurbo/venv/Scripts/python.exe -m pytest tests -q -m live
 ```
 
 ## Yapılandırma
@@ -235,6 +235,23 @@ Bunlar canlı API çağrılarıyla doğrulandı; kodda ilgili yerlerde de not d�
 | **`-V2-` sesler sessizce düşüyordu** | Bu sesler Azure Speech anahtarı ister; anahtar yokken seçilebiliyordu | Anahtar yoksa listeden çıkarılır |
 | **Senaryo değişince eski ses kullanılıyordu** | Otomatik akış yalnızca "narration.mp3 var mı" diye bakıyordu; senaryo yeniden üretilince videoya ESKİ anlatım gidiyordu | `_audio_is_stale()` sahne kimliklerini ve süre alanlarını karşılaştırıyor |
 
+## İlk yayınlanan videodan çıkan dört düzeltme
+
+Turner videosu (2026-08-04) yayınlandıktan sonra dört kusur tespit edildi ve
+dördü de kaynağında düzeltildi.
+
+| Kusur | Kök neden | Çözüm | Ölçüm |
+|---|---|---|---|
+| **Altyazı ekranı kaplıyordu** | Sahne başına TEK SRT bloğu; 12 sn'lik sahne 5-6 satır olarak duruyordu. `_wrap_caption` iki satıra kırpıyor ama taşan metni tek uzun satır bırakıyordu | Cümle → cümle içi → kelime kademesinde bölme; süre karakter sayısıyla dağıtılır; dengeli sarma yetim parça bırakmaz | 4 projede 3+ satırlı blok **0**, en kısa cue 0.83 sn |
+| **Kamera hareket etmiyordu** | `crop_for_bbox` kadrajı görsel sınırına oturtuyor; yatay tabloda 9:16 zaten en geniş görünüm olduğu için `zoom=1.35` hiçbir şey yapmıyordu | Yakın plan bbox'tan değil, geniş kadrajın ölçeklenmesinden üretilir (`scale_crop`) — bbox'ı içerme zorunluluğu yok | Turner'da 9 sahnenin 6'sı hareketsizdi → **0** |
+| **Kadraj yanlış yere bakıyordu** | Görme modelinden **0-1 ondalık** koordinat isteniyordu; qwen2.5vl bu ölçekte grounding yapmıyor, kutuları sol kenara yığıyordu | Prompt 0-1000 tamsayı ızgarasına çevrildi + "sağdaki özne x>500" kuralı | Vasari'de 7 bölgenin 5'i yanlış yerdeydi → 8 bölgenin tamamı doğru yerde |
+| **Senaryo robotik ve kuruydu** | Araştırma katmanı LLM'e künye bilgisi veriyordu ("1922'de müze satın aldı"); puanlama olay bildiren terimlerle mesaj taşıyan terimleri aynı saymıştı | Künye bilgileri prompt'a hiç girmiyor (`PROVENANCE_MARKERS`); `MESSAGE_KEYWORDS` iki kat ağırlık; insansız manzaraya −16 ceza; `auto_topics` mesaj odaklı yenilendi | Turner ilk sıradan düştü; Vasari senaryosunda künye cümlesi yok |
+
+Ayrıca: yedek bölge listesindeki **tüm tabloyu kaplayan** "genel görünüm"
+kutusu kaldırıldı ve %70'ten fazlasını kaplayan bölgeler eleniyor. O kutu
+varken eşleştirici sahnelerin çoğunu oraya bağlıyordu (8 sahnenin 5'i) ve
+kamera hiçbir şeye odaklanmıyordu.
+
 ## Puanlama
 
 Adaylar 0-100 arası puanlanır. Bileşenler (üst sınırlar):
@@ -340,6 +357,56 @@ from tablo.auto_pipeline import run_auto_pipeline
 result = run_auto_pipeline("peasant wedding", providers=["met", "artic"], duration=45)
 print(result.final_video, result.project.stage)
 ```
+
+## Seslendirmeyi dışarıda yapmak (ElevenLabs akışı)
+
+Edge-TTS'in Türkçe kadrosu iki eski nesil sesten ibaret; "MultilingualNeural"
+serisi ise dili cümle cümle tahmin ettiği için Türkçe metni bazen Almanca/
+İngilizce fonetiğiyle okuyor. Bu yüzden anlatımı dışarıda üretip pipeline'a geri
+vermenin yolu açıldı.
+
+```bash
+python -m tablo.cli basla "gladiator arena"
+# → çıkan metni ElevenLabs'a yapıştır, mp3'ü indir
+python -m tablo.cli bitir <slug> --ses indirilen.mp3
+```
+
+`basla` senaryo ve kadrajlara kadar her şeyi üretip durur
+(`run_auto_pipeline(stop_after="eslestirme")`), anlatımı sahneler boş satırla
+ayrılmış hâlde hem ekrana hem `storyboard/elevenlabs.txt`'e yazar. `bitir` sesi
+`audio/narration.mp3` olarak içeri alır, sahne sınırlarını bulur ve videoyu
+tamamlar. Diğer komutlar: `metin <slug>`, `liste`.
+
+### Sahne sınırları nasıl bulunuyor
+
+Pipeline sahne başına süre bilmek zorunda (kamera hareketi o süreye kilitli),
+ama dışarıdan gelen ses tek dosya. [external_audio.py](tablo/audio/external_audio.py)
+bu sınırları bulur. Bu bir konuşma tanıma işi değil — metin zaten elde, yapılan
+şey hizalama:
+
+| Yöntem | Nasıl | Ölçülen sapma |
+|---|---|---|
+| `whisper` | faster-whisper kelime zaman damgaları, bilinen metne difflib ile hizalanır | en kötü **0.21 sn**, ortalama 0.10 |
+| `silence` | karakter sayısından tahmin + ffmpeg `silencedetect` ile duraklamaya oturtma | en kötü **1.81 sn**, ortalama 0.39 |
+
+Varsayılan `auto`: önce whisper denenir, kurulu değilse sessizliğe düşülür.
+Ölçüm, gerçek TTS sesi olan üç proje üzerinde bilinen sahne süreleriyle
+karşılaştırılarak yapıldı (25 sınır). Whisper 74 sn'lik ses için CPU'da ~36 sn
+sürüyor — render süresinin yanında ihmal edilebilir.
+
+Sınırlar **bitişiktir**: sahne N'in bittiği an sahne N+1'in başladığı andır.
+TTS yolundaki "sahne arası boşluk" hesabı burada yok; boşluk zaten sesin içinde
+ve sınır konuşmanın yeniden başladığı ana konduğu için görüntü-ses kayması
+yapısal olarak imkânsız.
+
+Bu akışta öğrenilenler:
+
+| Tuzak | Sonuç | Çözüm |
+|---|---|---|
+| **Sınır duraklamanın ortasına konuyordu** | Her sahne sistematik olarak 0.2-0.5 sn öne kayıyordu, üstelik hata hep aynı yöne | Sınır duraklamanın BİTİŞİ; sahne sınırı sonraki konuşmanın başladığı andır |
+| **İki sınır aynı duraklamaya oturabiliyordu** | Sıfır veya negatif süreli sahne | Artan sıra kısıtlı dinamik programlama ile atama |
+| **Uzun duraklama tercihi fazla agresifti** | `alpha=1.2` cümle içi uzun nefesleri sahne sonu sanıyor, bir sınırda 4 sn sapma üretiyordu | Parametreler gerçek veri üzerinde taranarak seçildi (`alpha=1.0`, pencere 2.0 sn) |
+| **Windows konsolu Türkçe harfleri bozuyordu** | cp1254 çıktısı kopyalanıp ElevenLabs'a yapıştırılacak metni bozuyordu | CLI stdout/stderr'i UTF-8'e çeviriyor |
 
 ## Sonraki aşamalar
 

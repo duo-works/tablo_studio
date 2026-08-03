@@ -15,3 +15,8 @@ config.local.toml
 
 # Claude Code yerel ayarlari
 .claude/settings.local.json
+
+# Kimlik bilgileri — asla depoya girmemeli
+.env
+.env.*
+!.env.example
