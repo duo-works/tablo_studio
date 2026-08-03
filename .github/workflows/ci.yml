@@ -1,0 +1,47 @@
+name: ci
+
+# Tablo Modu'nun kendi venv'i yoktur; yerelde MoneyPrinterTurbo'nun venv'ini
+# kullanır. CI'da MPT kurulu değildir. MPT'ye dokunan testler (auto_pipeline,
+# llm_adapter, mpt_voice_adapter) sahte nesnelerle çalışıyor ve `mpt_bridge`
+# MPT bulunamadığında çökmek yerine None dönüyor; bu yüzden tüm paket
+# çalıştırılıyor. Bu varsayım yalnızca Linux'ta doğrulanabilir — ilk koşum
+# kırmızıya düşerse çözüm, o üç dosyayı ayrı bir işaretle ayırmaktır.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pydantic requests pillow imageio-ffmpeg
+
+      - name: Testler
+        # `live` işareti gerçek müze API'lerine çıkar; CI'da anlamlı değil.
+        run: python -m pytest tests -q -m "not live"
+
+# NOT: Lint işi BİLEREK eklenmedi. Mevcut kod tabanında `ruff check` 150 hata,
+# `ruff format --check` 59 dosya bildiriyor (ölçüldü). Doğduğu gün kırmızı olan
+# bir CI, ekibe CI'ı yok saymayı öğretir. Lint, kendi biçimlendirme commit'iyle
+# birlikte ayrı bir PR'da açılmalı.
