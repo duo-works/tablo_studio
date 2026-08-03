@@ -41,14 +41,18 @@ RULES:
    same list.
 6. Prefer people, faces, hands, gestures, objects and events. Do not output
    empty sky or plain ground.
-7. Regions must have a reasonable size: width and height at least 0.08.
+7. Regions must have a reasonable size: width and height at least 80.
    No thin strips or tiny dots.
-8. Coordinates are normalized between 0 and 1:
-   x = distance from the left edge / image width
-   y = distance from the top edge / image height
-   width, height = region size, normalized the same way
-9. x + width must not exceed 1; y + height must not exceed 1.
-10. Write "label" and "visible_details" in short, plain English.
+8. Coordinates use an INTEGER grid from 0 to 1000, where 0 is the left/top
+   edge and 1000 is the right/bottom edge:
+   x = 0 at the left edge, 500 in the middle, 1000 at the right edge
+   y = 0 at the top edge, 500 in the middle, 1000 at the bottom edge
+   width, height = region size on the same 0-1000 grid
+9. x + width must not exceed 1000; y + height must not exceed 1000.
+10. Spread the regions across the WHOLE picture. If a subject is on the right
+    half of the painting, its x must be greater than 500. Do not put every
+    region near the left edge.
+11. Write "label" and "visible_details" in short, plain English.
 
 Return ONLY valid JSON in the structure below, no explanations.
 
@@ -62,7 +66,7 @@ observation. The example only shows the expected scale of the numbers.
       "id": "region_01",
       "label": "woman standing by the window",
       "description": "Left half of the painting, a woman facing the window",
-      "bbox": {{"x": 0.14, "y": 0.21, "width": 0.29, "height": 0.52}},
+      "bbox": {{"x": 140, "y": 210, "width": 290, "height": 520}},
       "confidence": 0.88,
       "visible_details": ["letter in her hand", "light from the window"]
     }},
@@ -70,7 +74,7 @@ observation. The example only shows the expected scale of the numbers.
       "id": "region_02",
       "label": "bowl of fruit on the table",
       "description": "Lower middle area, a bowl on the table",
-      "bbox": {{"x": 0.46, "y": 0.63, "width": 0.22, "height": 0.18}},
+      "bbox": {{"x": 460, "y": 630, "width": 220, "height": 180}},
       "confidence": 0.75,
       "visible_details": ["tipped glass", "red tablecloth"]
     }}

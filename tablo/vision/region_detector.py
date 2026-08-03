@@ -23,8 +23,13 @@ from tablo.vision_models import BBox, Region, RegionSet
 
 # Kompozisyon yedeği: bir tabloda anlatım genelde bu bölgelerde yoğunlaşır.
 # (etiket, x, y, genişlik, yükseklik) — normalize.
+# DİKKAT: burada tüm tabloyu kaplayan bir bölge YOKTUR ve olmamalıdır.
+# Eskiden ilk sıradaydı; görme modeli 7 bölgeden az bulduğunda her seferinde
+# "genel görünüm" ekleniyor, eşleştirici de sahnelerin çoğunu oraya bağlıyordu
+# (Vasari denemesinde 8 sahnenin 5'i). Sonuç: kamera hiçbir şeye odaklanmıyor,
+# video boyunca tablonun tamamı gösteriliyordu. Tüm tabloyu kaplayan bir kutu
+# bir "bölge" değildir; kadraj hedefi olarak değersizdir.
 HEURISTIC_LAYOUT = [
-    ("genel görünüm", 0.00, 0.00, 1.00, 1.00),
     ("üst orta bölge", 0.25, 0.02, 0.50, 0.42),
     ("sol ön plan", 0.02, 0.45, 0.44, 0.50),
     ("sağ ön plan", 0.54, 0.45, 0.44, 0.50),
@@ -86,6 +91,10 @@ def build_heuristic_regions(artwork_id: str, count: int = 9) -> RegionSet:
 MIN_REGION_EDGE = 0.07
 MAX_REGION_ELONGATION = 6.0
 
+# Bölgenin kaplayabileceği en büyük alan (görselin kesri). Bunun üstü "bölge"
+# değil "tablonun kendisi"dir ve kamera hedefi olarak kullanılamaz.
+MAX_REGION_COVERAGE = 0.70
+
 
 def _normalize_label(text: str) -> str:
     return re.sub(r"[\W_]+", " ", (text or "").lower(), flags=re.UNICODE).strip()
@@ -110,6 +119,16 @@ def sanitize_region_set(region_set: RegionSet, image_width: int, image_height: i
         if safe_bbox.width < MIN_REGION_EDGE or safe_bbox.height < MIN_REGION_EDGE:
             region_set.warnings.append(
                 f"{region.id}: bölge fazla ince "
+                f"({safe_bbox.width:.2f}×{safe_bbox.height:.2f}), elendi"
+            )
+            continue
+
+        # Tablonun neredeyse tamamını kaplayan kutu bir bölge değildir: kamera
+        # onun etrafında yakınlaşamaz, sahne "tüm tabloyu göster"e dönüşür.
+        # Görme modeli de zaman zaman böyle bir kutu döndürüyor.
+        if safe_bbox.width * safe_bbox.height > MAX_REGION_COVERAGE:
+            region_set.warnings.append(
+                f"{region.id}: bölge tablonun neredeyse tamamını kaplıyor "
                 f"({safe_bbox.width:.2f}×{safe_bbox.height:.2f}), elendi"
             )
             continue
