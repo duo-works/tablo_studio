@@ -32,6 +32,10 @@ MIN_REGION_AREA = 0.02
 # render'da bulanıklaşır.
 MIN_CROP_WIDTH = 0.12
 
+# Başlangıç ve bitiş kadrajı arasındaki en az ölçek farkı. Bunun altında hareket
+# ekranda fark edilmiyor ve sahne statik görünüyor.
+MIN_ZOOM_RATIO = 1.06
+
 
 def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
     return max(low, min(high, value))
@@ -151,6 +155,63 @@ def crop_contains_bbox(crop: Crop, bbox: BBox, tolerance: float = 0.02) -> bool:
     )
 
 
+def scale_crop(
+    crop: Crop,
+    image_width: int,
+    image_height: int,
+    scale: float,
+    focus: tuple[float, float],
+) -> Crop:
+    """Kadrajı `focus` noktası etrafında ölçekler. Oran ve sınırlar korunur.
+
+    `crop_for_bbox`ten farkı: bbox'ı İÇERMEK zorunda değildir. Yakın plan tam
+    olarak budur — kamera konuya girer, her şeyi kadrajda tutmaz.
+    """
+    width_px = crop.width * image_width * scale
+    height_px = crop.height * image_height * scale
+    shrink = min(image_width / width_px, image_height / height_px, 1.0)
+    width_px *= shrink
+    height_px *= shrink
+
+    center_x_px = clamp(focus[0]) * image_width
+    center_y_px = clamp(focus[1]) * image_height
+    left = clamp(center_x_px - width_px / 2, 0.0, image_width - width_px)
+    top = clamp(center_y_px - height_px / 2, 0.0, image_height - height_px)
+
+    width = min(width_px / image_width, 1.0)
+    height = min(height_px / image_height, 1.0)
+    return Crop(
+        x=clamp(left / image_width, 0.0, 1.0 - width),
+        y=clamp(top / image_height, 0.0, 1.0 - height),
+        width=width,
+        height=height,
+    )
+
+
+def _zoom_pair(
+    bbox: BBox, image_width: int, image_height: int, factor: float
+) -> tuple[Crop, Crop]:
+    """(geniş, dar) kadraj çifti — aralarında GÖRÜNÜR ölçek farkı garanti eder.
+
+    Eski kod dar kadrajı `crop_for_bbox` ile üretiyordu; o fonksiyon bbox'ı
+    tamamen içermek zorunda olduğu için geniş bir bölgede daralamıyordu. Yatay
+    bir tabloda 9:16 kadraj zaten mümkün olan en geniş görünümdür, dolayısıyla
+    geniş ve dar kadraj birebir aynı çıkıyor, zoom sessizce statiğe dönüşüyordu.
+    (3000x2318'lik Turner'da 9 sahnenin 6'sında kamera hiç hareket etmedi.)
+
+    Çözüm: dar kadraj bbox'tan değil, geniş kadrajın ölçeklenmesinden üretilir.
+    Böylece ölçek farkı `factor` kadar olur — bölgenin boyutundan bağımsız.
+    """
+    wide = crop_for_bbox(bbox, image_width, image_height, zoom=factor)
+    safe, _ = sanitize_bbox(bbox)
+    focus = (safe.x + safe.width / 2, safe.y + safe.height / 2)
+    tight = scale_crop(wide, image_width, image_height, 1.0 / factor, focus)
+    if tight.width < MIN_CROP_WIDTH:
+        # Fazla yakınlaşma render'da bulanıklaşır; bu sahnede statik kalmak yeğdir.
+        return wide, wide
+    return wide, tight
+
+
 def build_motion_crops(
     bbox: BBox,
     image_width: int,
@@ -167,19 +228,33 @@ def build_motion_crops(
     if motion == "static":
         return base, base
 
-    if motion == "zoom_in":
-        return crop_for_bbox(bbox, image_width, image_height, zoom=1.35), base
-    if motion == "zoom_out":
-        return base, crop_for_bbox(bbox, image_width, image_height, zoom=1.35)
-
     if motion in ("pan_left", "pan_right", "pan_up", "pan_down"):
-        return _pan_crops(base, motion, image_width, image_height)
+        start, end = _pan_crops(base, motion, image_width, image_height)
+        # Kadraj görselin tamamını kaplıyorsa kayacak yer yok; kaydırma da
+        # sessizce statiğe dönüşüyordu. Böyle bir sahnede hiç değilse yakınlaş.
+        if _crops_equal(start, end):
+            return _zoom_pair(bbox, image_width, image_height, 1.18)
+        return start, end
 
+    if motion == "zoom_in":
+        return _zoom_pair(bbox, image_width, image_height, 1.35)
+    if motion == "zoom_out":
+        wide, tight = _zoom_pair(bbox, image_width, image_height, 1.35)
+        return tight, wide
     if motion == "subtle_ken_burns":
-        return crop_for_bbox(bbox, image_width, image_height, zoom=1.12), base
+        return _zoom_pair(bbox, image_width, image_height, 1.12)
 
     # start_crop_to_end_crop (varsayılan): geniş görünümden ayrıntıya.
-    return crop_for_bbox(bbox, image_width, image_height, zoom=1.45), base
+    return _zoom_pair(bbox, image_width, image_height, 1.45)
+
+
+def _crops_equal(first: Crop, second: Crop, tolerance: float = 1e-4) -> bool:
+    return (
+        abs(first.x - second.x) < tolerance
+        and abs(first.y - second.y) < tolerance
+        and abs(first.width - second.width) < tolerance
+        and abs(first.height - second.height) < tolerance
+    )
 
 
 def _pan_crops(base: Crop, motion: str, image_width: int, image_height: int) -> tuple[Crop, Crop]:

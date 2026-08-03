@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from tablo.vision.crop_calculator import (
+    MIN_CROP_WIDTH,
     MIN_REGION_AREA,
     TARGET_ASPECT,
     build_motion_crops,
@@ -299,3 +300,61 @@ def test_validate_crop_rejects_too_narrow():
     narrow = Crop(x=0.1, y=0.1, width=0.05, height=0.05 * 16 / 9)
     problems = validate_crop(narrow, 3000, 3000)
     assert any("çok dar" in p for p in problems)
+
+
+# ==================== kamera hareketi çöküşü (regresyon) ====================
+
+# Turner: 3000x2318, yani belirgin biçimde YATAY. 9:16 kadraj burada tam
+# yüksekliği kaplar, dolayısıyla "daha geniş" bir kadraj mümkün değildir.
+LANDSCAPE = (3000, 2318)
+
+# Sahnelerin çoğu bu ölçekte, yani 9:16 kadrajın tamamen içine sığmayacak kadar
+# geniş bölgelerdi.
+WIDE_REGION = BBox(x=0.45, y=0.35, width=0.55, height=0.65)
+
+
+@pytest.mark.parametrize(
+    "motion",
+    ["zoom_in", "zoom_out", "start_crop_to_end_crop", "subtle_ken_burns"],
+)
+def test_zoom_on_wide_region_of_landscape_actually_moves(motion):
+    """Geniş bölgede zoom sessizce statiğe dönüşüyordu.
+
+    `crop_for_bbox` bbox'ı içermek zorunda olduğu ve yatay tabloda 9:16 kadraj
+    zaten en geniş görünüm olduğu için başlangıç ve bitiş kadrajı birebir aynı
+    çıkıyordu: 9 sahnenin 6'sında kamera hiç hareket etmedi.
+    """
+    start, end = build_motion_crops(WIDE_REGION, *LANDSCAPE, motion)
+    ratio = max(start.height, end.height) / min(start.height, end.height)
+    assert ratio > 1.05, f"{motion}: ölçek farkı yok ({ratio:.3f})"
+
+
+@pytest.mark.parametrize(
+    "motion",
+    ["zoom_in", "zoom_out", "start_crop_to_end_crop", "subtle_ken_burns", "pan_up"],
+)
+def test_wide_region_crops_stay_valid(motion):
+    start, end = build_motion_crops(WIDE_REGION, *LANDSCAPE, motion)
+    for crop in (start, end):
+        assert validate_crop(crop, *LANDSCAPE) == []
+
+
+def test_pan_with_no_room_falls_back_to_zoom():
+    """Kadraj tam yüksekliği kaplıyorsa dikey kaydırmanın yeri yok."""
+    start, end = build_motion_crops(WIDE_REGION, *LANDSCAPE, "pan_up")
+    assert start.model_dump() != end.model_dump()
+
+
+def test_zoom_stays_centred_on_the_region():
+    """Yakınlaşma konuyu kadraj dışına itmemeli."""
+    start, end = build_motion_crops(WIDE_REGION, *LANDSCAPE, "zoom_in")
+    focus_x = WIDE_REGION.x + WIDE_REGION.width / 2
+    assert end.x <= focus_x <= end.x + end.width
+
+
+def test_zoom_never_goes_below_min_crop_width():
+    """Aşırı yakınlaşma render'da bulanıklaşır."""
+    tiny = BBox(x=0.49, y=0.49, width=0.02, height=0.02)
+    for motion in ("zoom_in", "start_crop_to_end_crop"):
+        start, end = build_motion_crops(tiny, *LANDSCAPE, motion)
+        assert min(start.width, end.width) >= MIN_CROP_WIDTH
