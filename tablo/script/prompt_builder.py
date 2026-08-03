@@ -60,12 +60,26 @@ YAPI KURALLARI:
    visual_target alanına o sahnede ekranda ne görüneceğini yaz.
 5. Müze etiketi gibi yazma. "X ressamının Y adlı eseri, Z yapımı" biçiminde
    künye cümlesi KURMA; bilgiyi hikâyenin içine yedir.
-6. Akademik jargon yok. Konuşur gibi yaz, cümleler kısa olsun.
-7. Hiçbir sahnenin anlatımı bir diğeriyle aynı olmasın.
-8. Sahnelerin toplam metin uzunluğu yaklaşık {target_chars} karakter olsun
-   (saniyede ~{cps:.0f} karakter okunuyor).
-9. Sahnelerin hepsi aynı tonda olmasın: en az bir "legend" ya da
-   "interpretation" sahnesi koy ki anlatı düz gitmesin.
+6. KATALOG BİLGİSİ YASAK. Aşağıdaki türden hiçbir şey anlatıma GİRMEZ, yukarıda
+   doğrulanmış bilgi olarak verilmiş olsa bile:
+   - eserin hangi yıl hangi müze tarafından satın alındığı veya bağışlandığı
+   - nerede, ne zaman sergilendiği; hangi koleksiyondan geçtiği
+   - tuval ölçüleri, envanter numarası, malzeme dökümü
+   - "hangi akıma/okula bağlanır", "hangi ressamı anımsatır" türü sanat tarihi
+     sınıflandırması
+   Bunlar izleyiciyi kaçıran bilgilerdir. Bir bilgi ancak insana dair bir şey
+   söylüyorsa anlatıya girer.
+7. EN AZ BİR SAHNE tablonun NE SÖYLEDİĞİNİ anlatsın: ölüm, ihanet, suçluluk,
+   iktidar, arzu, pişmanlık, korku... İzleyici videoyu kapattığında aklında
+   kalacak şey budur. Ressamın adı değil.
+8. Akademik jargon yok. Konuşur gibi yaz, cümleler kısa olsun.
+9. Hiçbir sahnenin anlatımı bir diğeriyle aynı olmasın.
+10. Sahnelerin toplam metin uzunluğu yaklaşık {target_chars} karakter olsun
+    (saniyede ~{cps:.0f} karakter okunuyor).
+11. Sahnelerin hepsi aynı tonda olmasın: en az bir "legend" ya da
+    "interpretation" sahnesi koy ki anlatı düz gitmesin.
+12. Cümleler KISA olsun. Uzun cümle hem nefessiz okunuyor hem altyazıda
+    ekranı kaplıyor. Tek bir cümle 12 kelimeyi geçmesin.
 
 Her sahne için kamera hareketi seç. Kullanılabilir değerler:
 static, zoom_in, zoom_out, pan_left, pan_right, pan_up, pan_down,
@@ -89,7 +103,29 @@ SADECE aşağıdaki yapıda geçerli JSON döndür. Açıklama ekleme:
 }}"""
 
 
+# Katalog/köken bilgisi işaretleri. Bu bilgiler doğrudur ama anlatıya girdiğinde
+# videoyu müze sesli rehberine çeviriyor: Turner videosunda "1922'de Chicago
+# Sanat Enstitüsü tarafından satın alındı" cümlesi tam bir sahneyi harcadı.
+# Prompt'ta yasaklamak yetmiyordu; model önüne konan bilgiyi kullanma eğiliminde,
+# bu yüzden bilgi hiç verilmiyor. facts.json'da durmaya devam ediyor.
+PROVENANCE_MARKERS = (
+    "satın al", "bağış", "koleksiyonuna", "koleksiyonundan", "envanter",
+    "sergilendi", "sergilenmiş", "sergisinde", "müzesine geçti", "miras",
+    "acquired", "purchased", "bequest", "gift of", "donated", "exhibited",
+    "on loan", "provenance", "accession", "inventory number",
+    "tuval ölçüleri", "boyutları", "ölçüleri:", "cm x", "× cm",
+)
+
+
+def is_provenance_fact(text: str) -> bool:
+    lowered = text.casefold()
+    return any(marker.casefold() in lowered for marker in PROVENANCE_MARKERS)
+
+
 def format_facts_block(facts: list[Fact]) -> str:
+    usable = [fact for fact in facts if not is_provenance_fact(fact.text)]
+    # Hepsi elenirse bilgisiz kalmaktansa ham listeyle devam et.
+    facts = usable or facts
     if not facts:
         return "(doğrulanmış bilgi yok)"
     lines = []

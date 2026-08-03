@@ -52,6 +52,29 @@ CONTEXT_KEYWORDS = {
 LOW_NARRATIVE_KEYWORDS = {
     "still life", "landscape", "seascape", "flowers", "fruit", "vase",
     "study", "sketch", "copy after", "fragment", "sampler", "ornament",
+    "view of", "marine", "coast", "harbor", "harbour", "sunset", "moonlight",
+}
+
+# Anlatının ötesinde MESAJ taşıyan konular: izleyiciye insanlık hâline dair bir
+# şey söyleyen, ahlaki veya varoluşsal yükü olan eserler. Bu terimler normal
+# anlatı terimlerinin İKİ KATI ağırlık taşır.
+#
+# Neden ayrı bir liste: "shipwreck"/"storm" gibi terimler olay bildiriyor ama
+# tek başına mesaj taşımıyor. Puslu bir Turner deniz manzarası bu terimlerle tam
+# anlatı puanı alıp seçiliyor, sonra ortaya "1922'de müze satın aldı" cümleli
+# bir senaryo çıkıyordu. İzleyiciyi tutan şey olay değil, olayın ne anlattığı.
+MESSAGE_KEYWORDS = {
+    "death", "dying", "mortality", "vanitas", "memento mori", "skull", "grave",
+    "judgement", "judgment", "hell", "paradise", "damnation", "purgatory",
+    "temptation", "sin", "confession", "penitent", "repentance", "forgiveness",
+    "sacrifice", "martyrdom", "betrayal", "treason", "conspiracy", "oath",
+    "revenge", "vengeance", "jealousy", "madness", "despair", "grief",
+    "mourning", "lament", "suicide", "murder", "beheading", "torture",
+    "justice", "tyranny", "freedom", "rebellion", "oppression", "exile",
+    "prophecy", "vision", "dream", "fate", "destiny", "parable", "allegory",
+    "seduction", "deception", "greed", "vanity", "pride", "folly", "wisdom",
+    "farewell", "plague", "famine", "slavery", "massacre", "witch", "devil",
+    "resurrection", "salvation", "prayer", "miracle", "curse", "punishment",
 }
 
 PORTRAIT_KEYWORDS = {"portrait", "self-portrait", "bust", "head of", "profile of"}
@@ -140,9 +163,14 @@ def _crop_suitability_score(candidate: ArtworkCandidate) -> float:
 
 
 def _narrative_score(text: str) -> float:
-    """0-18 puan. Anlatılabilir olay yoğunluğu."""
-    hits = _count_hits(text, NARRATIVE_KEYWORDS)
-    return round(min(hits / 4.0, 1.0) * 18.0, 2)
+    """0-18 puan. Anlatılabilir olay yoğunluğu — mesaj taşıyan konular iki katı.
+
+    Olay bildiren terim ("shipwreck") ile mesaj taşıyan terim ("betrayal")
+    aynı ağırlıkta sayıldığında puslu bir deniz manzarası, insanı anlatan bir
+    tablo kadar yüksek puan alıyordu.
+    """
+    hits = _count_hits(text, NARRATIVE_KEYWORDS) + 2 * _count_hits(text, MESSAGE_KEYWORDS)
+    return round(min(hits / 5.0, 1.0) * 18.0, 2)
 
 
 def _multi_figure_score(text: str) -> float:
@@ -199,6 +227,19 @@ def _penalty_score(candidate: ArtworkCandidate, text: str, query: str) -> float:
 
     low_hits = _count_hits(text, LOW_NARRATIVE_KEYWORDS)
     penalty -= min(low_hits * 5.0, 12.0)
+
+    # İnsansız manzara/deniz eseri: kamera yakınlaşacak bir yüz, anlatılacak bir
+    # jest bulamıyor. Turner'ın puslu deniz manzarası tam olarak buydu — bölge
+    # tespiti halüsinasyon gördü, senaryo künye bilgisine döndü. Olay bildiren
+    # bir terim (shipwreck/storm) bulunması bunu telafi etmiyor, o yüzden ceza
+    # anlatı bileşeninin tam puanına yakın tutuluyor.
+    if low_hits and _count_hits(text, MULTI_FIGURE_KEYWORDS) == 0:
+        penalty -= 16.0
+
+    # Mesaj taşıyan hiçbir sinyal yoksa 45-90 sn'lik anlatının söyleyecek sözü
+    # olmuyor; ortaya tarih ve künye sıralayan bir metin çıkıyor.
+    if _count_hits(text, MESSAGE_KEYWORDS) == 0:
+        penalty -= 6.0
 
     # Anlatı ve bağlam sinyali hiç yoksa 45-90 sn hikâye çıkarmak zor.
     if _count_hits(text, NARRATIVE_KEYWORDS) == 0 and _count_hits(text, CONTEXT_KEYWORDS) == 0:

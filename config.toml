@@ -55,15 +55,26 @@ cache_ttl_hours = 168
 
 # Kullanıcı konu girmediğinde rastgele seçilecek temalar.
 # Aşama 2'de LLM bu listeyi zenginleştirecek.
+# Olay değil MESAJ arayan konular. Eski liste ("shipwreck storm at sea",
+# "market scene daily life") olay bildiriyordu ama insana dair bir şey
+# söylemiyordu; ortaya künye ve tarih sıralayan senaryolar çıkıyordu.
 auto_topics = [
-    "gladiator combat roman arena",
-    "mythological scene greek gods",
-    "battle painting cavalry charge",
-    "peasant wedding village feast",
-    "biblical judgement scene",
-    "shipwreck storm at sea",
-    "market scene daily life",
-    "coronation ceremony court",
-    "siege of the city",
-    "carnival festival crowd",
+    "judith beheading holofernes betrayal",
+    "salome head of john the baptist",
+    "the temptation of saint anthony",
+    "last judgement hell damned souls",
+    "vanitas skull mirror mortality",
+    "death of a hero final moments",
+    "prodigal son return forgiveness",
+    "judas betrayal kiss last supper",
+    "medusa perseus severed head",
+    "saturn devouring his son",
+    "the rape of proserpina abduction",
+    "witches sabbath goya nightmare",
+    "prometheus punishment eagle",
+    "cain and abel first murder",
+    "the martyrdom of a saint execution",
+    "lucretia suicide honour",
+    "narcissus reflection vanity",
+    "the scapegoat sacrifice wilderness",
 ]
