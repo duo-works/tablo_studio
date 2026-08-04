@@ -408,6 +408,53 @@ Bu akışta öğrenilenler:
 | **Uzun duraklama tercihi fazla agresifti** | `alpha=1.2` cümle içi uzun nefesleri sahne sonu sanıyor, bir sınırda 4 sn sapma üretiyordu | Parametreler gerçek veri üzerinde taranarak seçildi (`alpha=1.0`, pencere 2.0 sn) |
 | **Windows konsolu Türkçe harfleri bozuyordu** | cp1254 çıktısı kopyalanıp ElevenLabs'a yapıştırılacak metni bozuyordu | CLI stdout/stderr'i UTF-8'e çeviriyor |
 
+## Senaryo stoğu — beklemeyi ortadan kaldırmak
+
+`basla` bu donanımda uçtan uca **~30 dk** sürüyor (bölge tespiti ~3 dk, LLM
+eşleştirme ~1 dk, geri kalanı araştırma ve senaryo LLM çağrıları). Video
+üretilmek istendiği anda bu süre bekleniyordu. [stock.py](tablo/stock.py) bu
+süreyi kaldırmıyor — **öne alıyor**: aynı pipeline arka planda önceden koşuyor,
+sonuç rafta bekliyor.
+
+```bash
+python -m tablo.cli stok-durum              # rafta kaç senaryo var
+python -m tablo.cli stok-al                 # metni ver + rezerve et (anında)
+python -m tablo.cli bitir <slug> --ses x.mp3
+```
+
+Arka plan üretimi Windows Görev Zamanlayıcı'ya bir kere kurulur:
+
+```cmd
+kur_zamanlayici.cmd          REM yonetici olarak; 4 saatte bir calisir
+kur_zamanlayici.cmd /kaldir
+```
+
+Görev [`stok_doldur.cmd`](stok_doldur.cmd) → `stok-doldur --hedef 3 --adet 1`
+çağırır ve `storage/logs/stok_YYYYAAGG.log` dosyasına yazar. Stok doluysa
+hiçbir şey yapmadan çıkar.
+
+Dört tasarım kararı ve gerekçeleri:
+
+| Karar | Neden |
+|---|---|
+| Durum `project.json`'da değil, proje klasöründeki `stock.json` sidecar'ında | Stok katmanı kaldırılsa projeler geçerli kalır; mevcut `project.json`'lar migrate edilmez |
+| Merkezî index yok, her `survey()` diski tarar | Bir projeyi elle silmek stoktan da düşürür, index bozulmaz |
+| `stok-al` rezerve eder | Stok çok tüketicili: arka planda üretim sürerken metin alınabiliyor. İşaret olmadan aynı proje iki kez teslim edilir |
+| Koşu başına **tek** senaryo (`--adet 1`) | Üçünü birden üretmek GPU'yu ~90 dk kilitler, o sırada elle video üretmek imkânsızlaşır |
+
+**Hazır olma ölçütü eşleştirmenin bitmesidir**, "storyboard.json var" değil.
+Senaryo üretilip bölge eşleştirmesi yapılmamışsa sahnelerin kadrajı yoktur ve
+`bitir` render aşamasında patlar. `survey()` bu yüzden sidecar'a değil diske
+inanır: sidecar "ready" derken senaryo eksikse kayıt `failed`'a düşer.
+
+Sidecar'sız (elle üretilmiş) projeler sayıma **girmez** — girseydi raf dolu
+görünüp zamanlayıcı hiç üretmezdi. `stok-ekle <slug>` ile dahil edilebilirler.
+`bitir` başarıyla bitince proje otomatik `consumed` işaretlenir.
+
+Konu ve eser tekrarı için yeni mantık yazılmadı: konu seçimi
+`pick_auto_topic()`, eser elemesi `used_artwork_ids()` üzerinden yapılıyor. İki
+ayrı eleme mantığı olsaydı biri düzeltilip diğeri unutulurdu.
+
 ## Sonraki aşamalar
 
 MD'deki altı aşamanın tamamı bitti. Sıradaki iyileştirme adayları: arka plan

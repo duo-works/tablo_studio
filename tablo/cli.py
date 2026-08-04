@@ -7,6 +7,13 @@
     python -m tablo.cli bitir <slug> --ses indirilen.mp3
 
 Arayüzdeki akışın aynısını çalıştırır; yalnızca TTS adımı devre dışıdır.
+
+`basla` bu donanımda ~30 dk sürdüğü için stok komutları var: arka planda
+önceden üretilmiş senaryolar rafta bekler, `stok-al` anında metni verir.
+
+    python -m tablo.cli stok-durum
+    python -m tablo.cli stok-doldur --hedef 3
+    python -m tablo.cli stok-al                    # metni ver + rezerve et
 """
 
 from __future__ import annotations
@@ -15,6 +22,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from tablo import stock
 from tablo.auto_pipeline import AutoPipelineError, run_auto_pipeline
 from tablo.project_manager import TabloProjectManager
 
@@ -135,6 +143,94 @@ def cmd_bitir(args: argparse.Namespace) -> int:
                 f"  ({scene.audio_duration:5.2f} sn)  {scene.narration[:48]}…"
             )
     print(f"\nHAZIR: {result.final_video}")
+    # Video çıktıysa bu proje stok sayımından düşmeli; yoksa raf dolu
+    # görünüp zamanlayıcı yeni senaryo üretmez.
+    try:
+        stock.mark_consumed(args.slug)
+    except Exception:  # noqa: BLE001 - stok dışı proje olabilir
+        pass
+    return 0
+
+
+# --------------------------------------------------------------- stok
+
+
+def cmd_stok_durum(args: argparse.Namespace) -> int:
+    report = stock.survey()
+    hedef = args.hedef
+    print()
+    print(f"STOK: {report.ready_count}/{hedef} hazır")
+    print("=" * 70)
+    if report.ready:
+        for item in report.ready:
+            yas = stock.age_hours(item.created_at)
+            print(
+                f"  ✓ {item.slug:<45} {item.scenes} sahne  {yas:.0f} sa önce"
+            )
+    else:
+        print("  (boş)")
+    for label, items in (
+        ("rezerve", report.reserved),
+        ("kullanıldı", report.consumed),
+        ("başarısız", report.failed),
+    ):
+        if items:
+            print(f"\n  {label}: " + ", ".join(i.slug for i in items))
+    if report.unmanaged:
+        print(
+            "\n  stok dışı hazır projeler (stok-ekle ile dahil edilebilir): "
+            + ", ".join(i.slug for i in report.unmanaged)
+        )
+    print("=" * 70)
+    return 0
+
+
+def cmd_stok_doldur(args: argparse.Namespace) -> int:
+    print(f"Hedef stok: {args.hedef} · bu koşuda en fazla {args.adet} üretim")
+    created = stock.refill(
+        target=args.hedef,
+        max_new=args.adet,
+        duration=args.sure,
+        providers=args.saglayici,
+        on_progress=_progress,
+    )
+    if created:
+        print("\nEklenen: " + ", ".join(created))
+    else:
+        print("\nYeni senaryo üretilmedi.")
+    return 0
+
+
+def cmd_stok_al(args: argparse.Namespace) -> int:
+    try:
+        delivery = stock.take(args.slug, reserve=not args.rezervesiz)
+    except stock.StockError as exc:
+        print(f"HATA: {exc}", file=sys.stderr)
+        return 1
+    _print_handoff(delivery.manager, delivery.manager.load_storyboard())
+    if stock.copy_to_clipboard(delivery.text):
+        print("Metin panoya kopyalandı.")
+    print(f"Stokta kalan  : {delivery.remaining}")
+    return 0
+
+
+def cmd_stok_ekle(args: argparse.Namespace) -> int:
+    try:
+        stock.adopt(args.slug)
+    except stock.StockError as exc:
+        print(f"HATA: {exc}", file=sys.stderr)
+        return 1
+    print(f"{args.slug} stoğa eklendi.")
+    return 0
+
+
+def cmd_stok_birak(args: argparse.Namespace) -> int:
+    try:
+        stock.release(args.slug)
+    except stock.StockError as exc:
+        print(f"HATA: {exc}", file=sys.stderr)
+        return 1
+    print(f"{args.slug} rezervasyonu kaldırıldı, stoğa geri kondu.")
     return 0
 
 
@@ -189,6 +285,37 @@ def build_parser() -> argparse.ArgumentParser:
 
     listing = subparsers.add_parser("liste", help="Projeleri listele")
     listing.set_defaults(func=cmd_liste)
+
+    # ------------------------------------------------------------- stok
+    status = subparsers.add_parser("stok-durum", help="Rafta kaç senaryo hazır")
+    status.add_argument("--hedef", type=int, default=stock.DEFAULT_TARGET)
+    status.set_defaults(func=cmd_stok_durum)
+
+    fill = subparsers.add_parser(
+        "stok-doldur", help="Stok hedefin altındaysa yeni senaryo üret"
+    )
+    fill.add_argument("--hedef", type=int, default=stock.DEFAULT_TARGET)
+    fill.add_argument(
+        "--adet", type=int, default=1, help="Bu koşuda en fazla kaç senaryo üretilsin"
+    )
+    fill.add_argument("--sure", type=int, default=60, help="Hedef video süresi (sn)")
+    fill.add_argument("--saglayici", nargs="*", default=None)
+    fill.set_defaults(func=cmd_stok_doldur)
+
+    take = subparsers.add_parser("stok-al", help="Hazır senaryoyu ver ve rezerve et")
+    take.add_argument("slug", nargs="?", default=None, help="Belirli bir proje (boşsa en eski)")
+    take.add_argument(
+        "--rezervesiz", action="store_true", help="Rezerve etme, yalnızca göster"
+    )
+    take.set_defaults(func=cmd_stok_al)
+
+    adopt = subparsers.add_parser("stok-ekle", help="Var olan hazır projeyi stoğa dahil et")
+    adopt.add_argument("slug")
+    adopt.set_defaults(func=cmd_stok_ekle)
+
+    release = subparsers.add_parser("stok-birak", help="Rezervasyonu geri al")
+    release.add_argument("slug")
+    release.set_defaults(func=cmd_stok_birak)
     return parser
 
 

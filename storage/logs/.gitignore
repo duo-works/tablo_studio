@@ -1,0 +1,3 @@
+# Stok ve test kosum loglari depoya girmez.
+*
+!.gitignore
