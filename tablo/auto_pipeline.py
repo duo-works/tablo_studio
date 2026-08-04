@@ -28,7 +28,7 @@ from tablo.models import TabloProject
 from tablo.project_manager import TabloProjectManager
 from tablo.render.scene_renderer import render_storyboard_scenes
 from tablo.render.video_composer import compose_final_video, concatenate_scene_videos
-from tablo.research.artwork_search import search_candidates
+from tablo.research.artwork_search import search_candidates, used_artwork_ids
 from tablo.research.research_service import ResearchService
 from tablo.script.storyboard_generator import StoryboardGenerator
 from tablo.vision.preview import render_region_map, render_scene_previews
@@ -169,7 +169,18 @@ def run_auto_pipeline(
     if manager.project.selected_artwork is None or force:
         report("secim")
         candidates = manager.load_candidates()
-        top = candidates.top(1) if candidates else []
+        ranked = candidates.top(10) if candidates else []
+        # Aynı eseri ikinci kez anlatmak kanalda tekrar demek. Farklı sorgular
+        # aynı tabloya çıkabildiği için konu süzgeci bunu yakalayamıyor; ölçüt
+        # eserin kimliği olmalı. Hepsi kullanılmışsa en iyisine geri dönülür —
+        # üretimi tamamen durdurmak daha kötü bir davranış olurdu.
+        # Projenin KENDİ eseri "kullanılmış" sayılmaz; aksi hâlde `force` ile
+        # yeniden çalıştırınca sistem kendi tablosunu atlayıp başkasına geçerdi.
+        already_used = used_artwork_ids(exclude_slug=manager.project.slug)
+        fresh = [item for item in ranked if item.source_id not in already_used]
+        top = fresh or ranked
+        if fresh and ranked and fresh[0].source_id != ranked[0].source_id:
+            report("secim", f"{len(ranked) - len(fresh)} eser daha önce kullanılmış, atlandı")
         if not top:
             raise AutoPipelineError(
                 "secim", "ölçütleri karşılayan kamu malı tablo bulunamadı"

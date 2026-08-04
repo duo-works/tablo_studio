@@ -102,17 +102,30 @@ class TabloConfig:
             d.mkdir(parents=True, exist_ok=True)
 
 
+# config.toml okunamazsa veya `[search] auto_topics` silinmişse devreye giren
+# yedek liste. config.toml'daki listeyle AYNI ZEVKTE tutulmalı: eski sürüm
+# "shipwreck storm at sea", "market scene daily life" gibi olay bildiren ama
+# mesaj taşımayan konular içeriyordu ve sistem sessizce o zevke geri dönüyordu.
+# Kuru, künye sıralayan senaryoları üreten liste tam olarak buydu.
 DEFAULT_AUTO_TOPICS = [
-    "gladiator combat roman arena",
-    "mythological scene greek gods",
-    "battle painting cavalry",
-    "peasant wedding village feast",
-    "biblical judgement scene",
-    "shipwreck storm at sea",
-    "market scene daily life",
-    "coronation ceremony court",
-    "siege of the city",
-    "carnival festival crowd",
+    "judith beheading holofernes betrayal",
+    "salome head of john the baptist",
+    "the temptation of saint anthony",
+    "last judgement hell damned souls",
+    "vanitas skull mirror mortality",
+    "death of a hero final moments",
+    "prodigal son return forgiveness",
+    "judas betrayal kiss last supper",
+    "medusa perseus severed head",
+    "saturn devouring his son",
+    "the rape of proserpina abduction",
+    "witches sabbath goya nightmare",
+    "prometheus punishment eagle",
+    "cain and abel first murder",
+    "the martyrdom of a saint execution",
+    "lucretia suicide honour",
+    "narcissus reflection vanity",
+    "the scapegoat sacrifice wilderness",
 ]
 
 

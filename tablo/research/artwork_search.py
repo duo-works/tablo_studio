@@ -9,12 +9,13 @@ yazılır ve UI'da gösterilir.
 
 from __future__ import annotations
 
+import json
 import random
 import re
 from typing import Optional
 
 from tablo.config import load_config
-from tablo.models import ArtworkCandidate, CandidateSearchResult
+from tablo.models import ArtworkCandidate, CandidateSearchResult, slugify
 from tablo.providers.artic import ArticProvider
 from tablo.providers.base import ArtworkProvider, apply_eligibility
 from tablo.providers.met_museum import MetMuseumProvider
@@ -33,11 +34,85 @@ def get_provider(provider_id: str) -> ArtworkProvider:
         raise ValueError(f"Bilinmeyen sağlayıcı: {provider_id}") from None
 
 
-def pick_auto_topic(seed: Optional[int] = None) -> str:
-    """Kullanıcı konu girmediğinde anlatılmaya değer bir tema seçer."""
-    topics = load_config().auto_topics
-    rng = random.Random(seed)
-    return rng.choice(topics)
+def used_topic_slugs() -> set[str]:
+    """Daha önce üretilmiş projelerin slug'ları.
+
+    `TabloProjectManager` import edilmiyor: proje klasörünü okumak yeterli ve
+    bu modülü ses/render katmanlarına bağlamamak daha temiz.
+    """
+    projects_dir = load_config().paths.projects_dir
+    try:
+        return {path.name for path in projects_dir.iterdir() if path.is_dir()}
+    except (OSError, AttributeError):  # klasör yoksa "hiç üretilmemiş" demektir
+        return set()
+
+
+def used_artwork_ids(exclude_slug: str = "") -> set[str]:
+    """Daha önce videosu üretilmiş eserlerin kimlikleri.
+
+    Asıl özgünlük ölçütü konu değil ESERDİR: iki farklı sorgu aynı tabloyu
+    bulabilir ("judith beheading holofernes" ve "biblical judgement scene"
+    ikisi de aynı Artemisia'ya çıkabilir). Konu süzgeci bunu yakalayamaz.
+
+    `exclude_slug` verilen proje sayılmaz; bir projeyi baştan üretirken kendi
+    eserinin "kullanılmış" görünmesi gerekmiyor.
+    """
+    projects_dir = load_config().paths.projects_dir
+    used: set[str] = set()
+    try:
+        files = sorted(projects_dir.glob("*/project.json"))
+    except (OSError, AttributeError):
+        return used
+    for path in files:
+        if exclude_slug and path.parent.name == exclude_slug:
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):  # bozuk proje dosyası üretimi durdurmamalı
+            continue
+        artwork = data.get("selected_artwork") or {}
+        source_id = artwork.get("source_id")
+        if source_id:
+            used.add(str(source_id))
+    return used
+
+
+def _topic_is_used(topic: str, used_slugs: set[str]) -> bool:
+    """Konu daha önce üretilmiş mi?
+
+    Birebir eşleşme yetmiyor: `judith beheading holofernes betrayal` konusunun
+    slug'ı, mevcut `judith-beheading-holofernes` projesinden farklı. Biri
+    diğerinin öneki ise aynı konu sayılır.
+    """
+    slug = slugify(topic)
+    return any(
+        slug == used or slug.startswith(f"{used}-") or used.startswith(f"{slug}-")
+        for used in used_slugs
+    )
+
+
+def pick_auto_topic(seed: Optional[int] = None, *, avoid_used: bool = True) -> str:
+    """Kullanıcı konu girmediğinde anlatılmaya değer bir tema seçer.
+
+    Daha önce kullanılmış konular elenir. Düz `random.choice` aynı konuyu
+    tekrar seçebiliyordu; proje slug'ı `slugify(konu)` olduğu için sistem
+    sessizce `judith-beheading-holofernes-2` üretip aynı tabloyu ikinci kez
+    anlatıyordu.
+
+    Hepsi kullanılmışsa liste tükenmiş demektir; o durumda tekrar izin verilir
+    (üretimi tamamen durdurmak daha kötü bir davranış olurdu).
+    """
+    topics = list(load_config().auto_topics)
+    if not topics:
+        raise ValueError("auto_topics listesi boş; config.toml'a konu ekleyin")
+
+    if avoid_used:
+        used = used_topic_slugs()
+        fresh = [topic for topic in topics if not _topic_is_used(topic, used)]
+        if fresh:
+            topics = fresh
+
+    return random.Random(seed).choice(topics)
 
 
 def _normalize_title(title: str) -> str:
