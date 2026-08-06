@@ -132,6 +132,9 @@ def test_timeline_derives_the_real_gap_from_the_concatenated_narration(
     monkeypatch.setattr(module, "concatenate_scene_audio", lambda *a, **k: k.get("narration_file"))
     # 1.25 + 2.0 konuşma + 0.12 gerçek boşluk = 3.37
     monkeypatch.setattr(module, "probe_audio_duration", lambda path, **k: 3.37)
+    # Bu test boşluk türetmeyi ölçüyor, gürlüğü değil. Sahte ses dosyası gerçek
+    # loudnorm'dan geçemeyeceği için normalizasyon da sahteleniyor.
+    monkeypatch.setattr(module, "normalize_file", lambda *a, **k: True)
 
     timeline = synthesize_storyboard_audio(
         storyboard,
@@ -156,6 +159,7 @@ def test_implausible_measurement_falls_back_to_the_requested_gap(
     monkeypatch.setattr(module, "concatenate_scene_audio", lambda *a, **k: k.get("narration_file"))
     # Konuşmadan bile kısa: ölçüm hatalı, istenen boşluğa dönülmeli.
     monkeypatch.setattr(module, "probe_audio_duration", lambda path, **k: 1.0)
+    monkeypatch.setattr(module, "normalize_file", lambda *a, **k: True)
 
     timeline = synthesize_storyboard_audio(
         storyboard,

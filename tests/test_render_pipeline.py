@@ -4,6 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from tablo.render.scene_renderer import render_scene_video, scene_render_durations
@@ -263,3 +264,38 @@ def test_compose_final_video_adds_audio_and_optional_subtitles(tmp_path: Path) -
     video_stream = next(s for s in info["streams"] if s["codec_type"] == "video")
     assert video_stream["width"] == 1080
     assert video_stream["height"] == 1920
+
+
+def test_concatenate_rejects_a_scene_file_that_cannot_be_opened(tmp_path: Path) -> None:
+    """Var olan ve boyutu sıfırdan büyük bir dosya SAĞLAM demek değildir.
+
+    2026-08-04: yarıda kesilen bir render 1.3 MB yazmış ama `moov` atom'unu
+    yazmamıştı. `exists()` ve `st_size > 0` testlerini geçti, ffmpeg concat onu
+    atlayıp 9 sahnelik videoyu 3 sahneye düşürdü ve çıkış kodu 0 döndü. Kısa
+    video hiçbir uyarı olmadan YouTube'a yüklendi.
+    """
+    image = tmp_path / "artwork.jpg"
+    Image.new("RGB", (1000, 1000), color=(20, 40, 80)).save(image)
+    good = render_scene_video(image, _timed_scene(1, 0.4, 0.0), tmp_path / "scene_001.mp4", fps=10)
+    broken = tmp_path / "scene_002.mp4"
+    broken.write_bytes(b"\x00" * 4096)
+
+    assert broken.exists() and broken.stat().st_size > 0
+
+    with pytest.raises(RuntimeError, match="okunamadı"):
+        concatenate_scene_videos([good, broken], tmp_path / "combined.mp4")
+
+
+def test_compose_final_video_refuses_to_silently_trim_the_narration(tmp_path: Path) -> None:
+    """`-shortest` kısa olana göre keser; görüntü sesten kısaysa anlatım gider.
+
+    Bozuk videoda ses 68 sn, görüntü 16 sn'ydi: anlatımın 52 saniyesi sessizce
+    düştü. Bu durum kodlamaya başlamadan hata vermeli.
+    """
+    image = tmp_path / "artwork.jpg"
+    Image.new("RGB", (1000, 1000), color=(80, 30, 20)).save(image)
+    video = render_scene_video(image, _timed_scene(1, 0.4, 0.0), tmp_path / "scene.mp4", fps=10)
+    audio = _make_audio(tmp_path / "narration.m4a", duration=3.0)
+
+    with pytest.raises(RuntimeError, match="Görüntü sesten kısa"):
+        compose_final_video(video, audio, None, tmp_path / "final.mp4")
