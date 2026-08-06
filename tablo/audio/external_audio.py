@@ -23,6 +23,7 @@ kılar.
 from __future__ import annotations
 
 import difflib
+import json
 import re
 import subprocess
 import unicodedata
@@ -32,6 +33,7 @@ from typing import Iterable, Sequence
 
 from imageio_ffmpeg import get_ffmpeg_exe
 
+from tablo.audio.loudness import loudnorm_filter, measure as measure_loudness
 from tablo.audio.timeline_builder import (
     SceneAudioResult,
     Timeline,
@@ -47,6 +49,9 @@ MIN_SILENCE_SECONDS = 0.28
 # Tahmini sınırın kaç saniye uzağındaki duraklamaya kadar oturtma yapılır.
 # Bundan uzaktaki bir duraklama muhtemelen sahne sonu değil, cümle içi nefestir.
 DEFAULT_SNAP_WINDOW = 2.0
+
+# Gürlük hedefleri ve loudnorm mantığı tek yerde: tablo/audio/loudness.py
+# (TTS yolu da aynı modülü kullanıyor).
 
 
 class AlignmentError(RuntimeError):
@@ -435,6 +440,15 @@ def align_narration(
 # ------------------------------------------------------------ projeye uygulama
 
 
+# ElevenLabs çıktısında baştaki-sondaki ölü sessizlik videoyu kaydırır.
+_TRIM_CHAIN = (
+    "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB:"
+    "detection=peak,areverse,"
+    "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB:"
+    "detection=peak,areverse"
+)
+
+
 def import_narration(source: Path, audio_dir: Path, *, runner=subprocess.run) -> Path:
     """Dışarıdan gelen sesi `audio/narration.mp3` olarak standartlaştırır.
 
@@ -442,11 +456,22 @@ def import_narration(source: Path, audio_dir: Path, *, runner=subprocess.run) ->
     ölü sessizlik videoyu kaydırdığı için kırpılır. Yeniden kodlama pahalı
     değil ve süre ölçümünü tek bir formata indirdiği için hizalamayı
     öngörülebilir kılıyor.
+
+    Ses ayrıca YouTube'un hedefi olan -14 LUFS'a normalize edilir. ElevenLabs
+    çıktısı çok daha sessiz geliyor (ölçülen: -27.7 LUFS, -4.6 dBTP) ve YouTube
+    yüksek sesi kısar ama ALÇAK SESİ YÜKSELTMEZ — normalize edilmezse video
+    yayında kısık duyulur. Normalizasyon süreyi değiştirmez, hizalama bozulmaz.
+
+    Sıra önemli: loudnorm kırpmadan SONRA gelir. Önce gelseydi ~13 dB'lik boost
+    baştaki oda tonunu -45 dB eşiğinin üstüne çıkarır ve ölü sessizlik
+    kırpılmadan kalırdı.
     """
     if not source.exists():
         raise AlignmentError(f"Ses dosyası bulunamadı: {source}")
     audio_dir.mkdir(parents=True, exist_ok=True)
     target = audio_dir / "narration.mp3"
+
+    measured = measure_loudness(source, prefilter=_TRIM_CHAIN, runner=runner)
     completed = runner(
         [
             get_ffmpeg_exe(),
@@ -454,10 +479,7 @@ def import_narration(source: Path, audio_dir: Path, *, runner=subprocess.run) ->
             "-i",
             str(source),
             "-af",
-            "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB:"
-            "detection=peak,areverse,"
-            "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB:"
-            "detection=peak,areverse",
+            f"{_TRIM_CHAIN},{loudnorm_filter(measured)}",
             "-c:a",
             "libmp3lame",
             "-q:a",

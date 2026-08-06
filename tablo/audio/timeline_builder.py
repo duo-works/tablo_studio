@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 from imageio_ffmpeg import get_ffmpeg_exe
 
+from tablo.audio.loudness import normalize_file
 from tablo.research_models import Storyboard
 
 
@@ -469,6 +470,15 @@ def synthesize_storyboard_audio(
 
     if concatenate:
         concatenate_scene_audio(results, narration_file, gap_seconds=gap_seconds)
+        # Gürlük normalizasyonu birleştirmeden SONRA, süre ölçümünden ÖNCE.
+        # Sonra olmasının sebebi: sahne sahne normalize etmek her sahneye farklı
+        # kazanç uygular ve seviye sahneler arasında zıplar. Süre ölçümünden önce
+        # olmasının sebebi: dosya yeniden kodlanıyor: loudnorm süreyi korur ama
+        # ölçümün nihai dosyadan yapılması güvenceyi elde tutar.
+        if not normalize_file(narration_file):
+            warnings.append(
+                "Gürlük normalizasyonu uygulanamadı; ses YouTube hedefinden kısık kalabilir."
+            )
         # Sahneler arası sessizliğin GERÇEK uzunluğu istenen değerden farklı
         # çıkıyor (mp3 kare boyutu + encoder dolgusu). İstenen değere göre
         # timeline kurulursa altyazı ve sahne videoları narration.mp3'ten kayar.
