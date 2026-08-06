@@ -217,7 +217,10 @@ class TabloProject(BaseModel):
 
     subject: str = ""
     auto_topic: bool = False
-    language: str = "tr"
+    # Anlatım dili. Varsayılan İngilizce: kanal yabancı izleyiciye üretiyor.
+    # Gerçek kaynak `config.toml` → [script] language; bu yalnızca eski
+    # projelerde alan eksikse devreye giren varsayılan.
+    language: str = "en"
     target_duration_seconds: int = 60
 
     stage: PipelineStage = "created"

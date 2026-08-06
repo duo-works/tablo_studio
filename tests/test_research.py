@@ -218,12 +218,28 @@ def test_parse_facts_raises_without_facts_key():
 # =========================== Prompt ve notlar ================================
 
 
-def test_research_prompt_lists_only_real_source_ids():
-    prompt = build_research_prompt(make_candidate(), make_pack())
+@pytest.mark.parametrize(
+    "language,uydurma_yasagi,kaynak_basligi",
+    [
+        ("tr", "Kendi hafızandan", "KAYNAK [met:12345]"),
+        ("en", "your own memory", "SOURCE [met:12345]"),
+    ],
+)
+def test_research_prompt_lists_only_real_source_ids(
+    language, uydurma_yasagi, kaynak_basligi
+):
+    """Kaynak kimlikleri ve "uydurma" yasağı her iki dilde de prompt'ta olmalı.
+
+    Dil parametreli: varsayılan İngilizceye geçince Türkçe ifade arayan tek
+    satırlık bir assert testi düşürmüştü. Asıl güvence dile bağlı değil —
+    modele SADECE gerçek kimlikler verilmesi ve hafızadan bilgi eklemesinin
+    yasaklanması.
+    """
+    prompt = build_research_prompt(make_candidate(), make_pack(), language=language)
     assert '"met:12345"' in prompt
     assert '"wikipedia:Pollice_Verso"' in prompt
-    assert "Kendi hafızandan" in prompt
-    assert "KAYNAK [met:12345]" in prompt
+    assert uydurma_yasagi in prompt
+    assert kaynak_basligi in prompt
 
 
 def test_research_notes_are_readable_markdown():

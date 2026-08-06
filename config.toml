@@ -17,6 +17,14 @@ max_regions = 12
 # Ollama yoksa uygulama çökmez; kompozisyon tabanlı yedek tespit devreye girer.
 allow_fallback = true
 
+[script]
+# Anlatım dili. Kanal yabancı izleyiciye ürettiği için varsayılan İngilizce.
+# Türkçe üretim hâlâ destekleniyor ("tr") ama tek tek istendiğinde kullanılır.
+#
+# Not: kaynaklar zaten İngilizce toplanıyor. Türkçe üretimde araya bir çeviri
+# katmanı giriyor; İngilizce üretimde o katman tamamen düşüyor.
+language = "en"
+
 [voice]
 # Seslendirme. "MultilingualNeural" serisi Türkçeyi de okur ve tonlaması
 # tr-TR-AhmetNeural'e göre çok daha doğaldır — robotik tını oradan geliyordu.

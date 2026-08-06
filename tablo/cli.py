@@ -149,7 +149,97 @@ def cmd_bitir(args: argparse.Namespace) -> int:
         stock.mark_consumed(args.slug)
     except Exception:  # noqa: BLE001 - stok dışı proje olabilir
         pass
+
+    if not args.drivesiz and result.final_video:
+        _drive_yukle(manager, Path(result.final_video))
     return 0
+
+
+def cmd_uret(args: argparse.Namespace) -> int:
+    """Uçtan uca üretim: senaryo (varsa rafta) → ElevenLabs sesi → video → Drive.
+
+    `bitir`den farkı seslendirmeyi KENDİSİ yapması. Dışarıdan mp3 beklemez,
+    dolayısıyla whisper hizalaması da devrede değil: sahne süreleri ölçülüyor.
+    """
+    from tablo.audio.elevenlabs_voice_adapter import ElevenLabsError, ElevenLabsVoiceAdapter
+
+    try:
+        adapter = ElevenLabsVoiceAdapter(on_event=lambda m: print(f"  ! {m}"))
+    except ElevenLabsError as exc:
+        print(f"HATA: {exc}", file=sys.stderr)
+        return 1
+
+    manager = TabloProjectManager.load(args.slug)
+    storyboard = manager.load_storyboard()
+    if storyboard is None:
+        print(f"HATA: {args.slug} projesinde senaryo yok.", file=sys.stderr)
+        return 1
+
+    # Kota önden kontrol edilir: yarıda kalan bir seslendirme kotayı harcadığı
+    # hâlde kullanılabilir video üretmez.
+    gereken = sum(len(s.narration) for s in storyboard.scenes)
+    kalan = adapter.total_remaining()
+    print(f"Proje : {args.slug}")
+    print(f"Dil   : {storyboard.language}")
+    print(f"Kota  : {gereken} karakter gerekiyor, {kalan} kaldı")
+    if gereken > kalan:
+        print(
+            f"HATA: kota yetersiz ({gereken} > {kalan}). Plan yükseltilmeli "
+            "veya .env'e başka bir hesabın anahtarı eklenmeli.",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        result = run_auto_pipeline(
+            manager=manager,
+            on_progress=_progress,
+            voice_adapter=adapter,
+            # Boş bırakılırsa pipeline Edge-TTS adını koyuyor; adapter onu
+            # tanımayıp kendi sesine düşüyor. Açıkça boş geçmek daha dürüst.
+            voice_name="",
+            burn_subtitles=not args.altyazisiz,
+            fps=args.fps,
+        )
+    except AutoPipelineError as exc:
+        print(f"\nHATA ({exc.step}): {exc}", file=sys.stderr)
+        return 1
+
+    print(f"\nHAZIR: {result.final_video}")
+    try:
+        stock.mark_consumed(args.slug)
+    except Exception:  # noqa: BLE001 - stok dışı proje olabilir
+        pass
+
+    if not args.drivesiz and result.final_video:
+        _drive_yukle(manager, Path(result.final_video))
+    return 0
+
+
+def _drive_yukle(manager, video: Path) -> None:
+    """Final videoyu Drive'a yükler. Hata video üretimini GEÇERSİZ KILMAZ.
+
+    Render dakikalarca sürüyor; ağ hatası yüzünden tamamlanmış bir işi
+    başarısız saymak yanlış olur. Yükleme başarısızsa uyarı yazılır, dosya
+    diskte durur ve elle yüklenebilir.
+    """
+    from tablo.publish.drive_uploader import DriveError, upload_file, video_name
+
+    artwork = getattr(manager.project, "selected_artwork", None)
+    baslik = ""
+    if artwork:
+        parcalar = [getattr(artwork, "title", "") or "", getattr(artwork, "artist", "") or ""]
+        baslik = " — ".join(p for p in parcalar if p)
+    ad = video_name(manager.project.slug, baslik)
+
+    print(f"\nDrive'a yükleniyor: {ad}")
+    try:
+        sonuc = upload_file(video, name=ad)
+    except DriveError as exc:
+        print(f"  ! Drive yüklemesi başarısız: {exc}", file=sys.stderr)
+        print("    Video diskte duruyor; sorunu giderip elle yükleyebilirsin.", file=sys.stderr)
+        return
+    print(f"  Drive: {sonuc.link}")
 
 
 # --------------------------------------------------------------- stok
@@ -281,7 +371,19 @@ def build_parser() -> argparse.ArgumentParser:
     finish.add_argument("--whisper-modeli", default="small", dest="whisper_modeli")
     finish.add_argument("--fps", type=int, default=30)
     finish.add_argument("--altyazisiz", action="store_true", help="Altyazıyı videoya gömme")
+    finish.add_argument(
+        "--drivesiz", action="store_true", help="Videoyu Google Drive'a yükleme"
+    )
     finish.set_defaults(func=cmd_bitir)
+
+    produce = subparsers.add_parser(
+        "uret", help="Uçtan uca: ElevenLabs sesi + video + Drive (dış mp3 gerekmez)"
+    )
+    produce.add_argument("slug")
+    produce.add_argument("--fps", type=int, default=30)
+    produce.add_argument("--altyazisiz", action="store_true", help="Altyazıyı videoya gömme")
+    produce.add_argument("--drivesiz", action="store_true", help="Drive'a yükleme")
+    produce.set_defaults(func=cmd_uret)
 
     listing = subparsers.add_parser("liste", help="Projeleri listele")
     listing.set_defaults(func=cmd_liste)
