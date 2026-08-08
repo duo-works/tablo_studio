@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from tablo.config import load_config
 from tablo.llm.mpt_llm_adapter import MPTLLMAdapter, get_adapter
 from tablo.models import ArtworkCandidate
 from tablo.research.fact_checker import evidence_coverage, filter_valid_facts
@@ -63,15 +64,80 @@ SADECE aşağıdaki yapıda geçerli JSON döndür. Açıklama ekleme:
 }}"""
 
 
-def build_research_prompt(candidate: ArtworkCandidate, pack: SourcePack) -> str:
+# İngilizce sürüm. Dikkat: Türkçe sürümdeki "Türkçeye çevir" görevi burada YOK.
+# Kaynaklar zaten İngilizce toplanıyor (source_collector hepsini language="en"
+# ile çekiyor), dolayısıyla İngilizce üretimde çeviri katmanı tamamen düşüyor —
+# bu da bir çeviri turunda kaybolan nüansı ve hata yüzeyini ortadan kaldırıyor.
+RESEARCH_PROMPT_EN = """You are an art-history research assistant.
+
+Below are texts collected from REAL sources about a painting.
+Your task is to extract and classify the information in those sources.
+
+ABSOLUTE RULES:
+1. Use ONLY information present in the sources below. Do NOT add anything from
+   your own memory. Do not write a detail that is not in the sources.
+2. Sort every piece of information into one of three types:
+   - "fact": explicitly stated, verifiable information. evidence_ids REQUIRED.
+   - "visual_observation": an element of the painting described in the sources.
+   - "interpretation": a reading of the painter's intent or symbolic meaning.
+3. Put ONLY the source ids listed below into evidence_ids.
+   Do not invent ids. Valid ids: {valid_ids}
+4. If a claim is historically contested, set "disputed": true and begin the text
+   with "It is widely believed" or "According to some interpretations".
+5. Do not write interpretations as though they were settled historical fact.
+6. The "confidence" field:
+   - For "fact" and "visual_observation" you may use "high" or "medium".
+   - For "interpretation" use ONLY "medium" or "low". An interpretation can
+     never be marked with "high" confidence.
+7. Write in clear, natural English. No academic jargon.
+8. Produce between 8 and 16 items.
+
+PAINTING:
+Title: {title}
+Artist: {artist}
+Date: {date_text}
+Museum: {museum}
+
+SOURCES:
+{sources_block}
+
+Return ONLY valid JSON in the structure below. Add no commentary:
+{{
+  "facts": [
+    {{
+      "id": "fact_001",
+      "claim_type": "fact",
+      "text": "An English sentence of information",
+      "evidence_ids": ["{first_id}"],
+      "confidence": "high",
+      "disputed": false
+    }}
+  ]
+}}"""
+
+RESEARCH_PROMPTS_BY_LANGUAGE = {"tr": RESEARCH_PROMPT, "en": RESEARCH_PROMPT_EN}
+
+
+def build_research_prompt(
+    candidate: ArtworkCandidate, pack: SourcePack, language: str = ""
+) -> str:
+    language = (language or load_config().script.language).lower()
+    şablon = RESEARCH_PROMPTS_BY_LANGUAGE.get(language)
+    if şablon is None:
+        raise ValueError(
+            f"Desteklenmeyen araştırma dili: {language!r}. "
+            f"Geçerli: {sorted(RESEARCH_PROMPTS_BY_LANGUAGE)}"
+        )
+    başlık = "KAYNAK" if language == "tr" else "SOURCE"
+
     usable = pack.usable
     blocks = []
     for source in usable:
         blocks.append(
-            f"--- KAYNAK [{source.source_id}] ({source.publisher}) ---\n{source.excerpt}"
+            f"--- {başlık} [{source.source_id}] ({source.publisher}) ---\n{source.excerpt}"
         )
     valid_ids = ", ".join(f'"{s.source_id}"' for s in usable)
-    return RESEARCH_PROMPT.format(
+    return şablon.format(
         valid_ids=valid_ids,
         title=candidate.title or "bilinmiyor",
         artist=candidate.artist or "bilinmiyor",

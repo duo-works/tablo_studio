@@ -88,12 +88,29 @@ class VoiceConfig:
 
 
 @dataclass
+class ScriptConfig:
+    """Senaryo üretimi.
+
+    `language` anlatımın dilidir, arayüzün değil. Kaynaklar zaten İngilizce
+    toplanıyor (`source_collector` hepsini `language="en"` ile çekiyor); Türkçe
+    üretimde araya bir çeviri katmanı giriyor, İngilizce üretimde o katman
+    tamamen düşüyor.
+
+    Varsayılan İNGİLİZCE: kanal yabancı izleyiciye üretiyor. Türkçe hâlâ
+    destekleniyor ama tek tek istendiğinde (`--dil tr`), varsayılan olarak değil.
+    """
+
+    language: str = "en"
+
+
+@dataclass
 class TabloConfig:
     search: SearchConfig = field(default_factory=SearchConfig)
     paths: PathConfig = field(default_factory=PathConfig)
     mpt: MPTConfig = field(default_factory=MPTConfig)
     vision: VisionConfig = field(default_factory=VisionConfig)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
+    script: ScriptConfig = field(default_factory=ScriptConfig)
     # Otomatik konu seçiminde kullanılacak tohum konular (Aşama 2'de LLM devralır).
     auto_topics: list[str] = field(default_factory=list)
 
@@ -159,6 +176,8 @@ def load_config() -> TabloConfig:
         _apply_section(cfg.vision, raw["vision"])
     if "voice" in raw:
         _apply_section(cfg.voice, raw["voice"])
+    if "script" in raw:
+        _apply_section(cfg.script, raw["script"])
     # auto_topics config.toml'da [search] bölümünün İÇİNDE duruyor; yalnızca kök
     # seviyeye bakmak kullanıcının düzenlediği listeyi sessizce yok sayıyordu.
     topics = raw.get("auto_topics") or (raw.get("search") or {}).get("auto_topics")

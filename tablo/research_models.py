@@ -40,10 +40,15 @@ CameraMotion = Literal[
 ]
 
 # Tartışmalı bilgiler kesin gerçek gibi sunulamaz; bu ifadelerle yumuşatılır.
+# Türkçe ve İngilizce birlikte tutuluyor: üretim dili proje ayarından geliyor
+# ama doğrulayıcının dili bilmesi gerekmiyor — ifadenin VARLIĞINI arıyor.
 HEDGE_PHRASES = (
     "Yaygın inanışa göre",
     "Bazı yorumlara göre",
     "Kimi araştırmacılara göre",
+    "It is widely believed",
+    "According to some interpretations",
+    "Some scholars argue",
 )
 
 # Efsane/rivayet sahnelerinde aranan yumuşatma izleri. Cümlenin başında olmak
@@ -66,6 +71,23 @@ LEGEND_MARKERS = (
     "hikayeye göre",
     "kayıtlara geçmemiş",
     "doğrulanmış değil",
+    # İngilizce karşılıkları. Kökler kısa: "legend" hem legend hem legendary,
+    # "rumour"/"rumor" iki yazım da yakalanır.
+    "legend",
+    "rumor",
+    "rumour",
+    "it is said",
+    "it was said",
+    "they say",
+    "story goes",
+    "some claim",
+    "some say",
+    "supposedly",
+    "allegedly",
+    "myth",
+    "according to tradition",
+    "never confirmed",
+    "unverified",
 )
 
 
@@ -155,7 +177,8 @@ class ResearchResult(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     artwork_id: str
-    language: str = "tr"
+    # Varsayilan Ingilizce; gercek kaynak config.toml -> [script] language.
+    language: str = "en"
     facts: list[Fact] = Field(default_factory=list)
     notes: str = ""  # research_notes.md içeriği
     warnings: list[str] = Field(default_factory=list)
@@ -243,7 +266,8 @@ class Storyboard(BaseModel):
 
     title: str
     artwork_id: str
-    language: str = "tr"
+    # Varsayilan Ingilizce; uretimde StoryboardGenerator acikca yaziyor.
+    language: str = "en"
     target_duration_seconds: int = 60
     scenes: list[Scene] = Field(default_factory=list)
     generated_at: str = Field(default_factory=utcnow_iso)

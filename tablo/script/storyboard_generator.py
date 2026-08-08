@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from tablo.config import load_config
 from tablo.llm.mpt_llm_adapter import MPTLLMAdapter, get_adapter
 from tablo.models import ArtworkCandidate
 from tablo.research_models import Fact, Scene, SourcePack, Storyboard
@@ -24,6 +25,7 @@ def parse_storyboard(
     candidate: ArtworkCandidate,
     duration_seconds: int,
     llm_provider: str = "",
+    language: str = "",
 ) -> tuple[Storyboard, list[str]]:
     """LLM cevabını Storyboard'a çevirir; bozuk sahneleri uyarıya düşürür."""
     warnings: list[str] = []
@@ -61,6 +63,8 @@ def parse_storyboard(
         target_duration_seconds=duration_seconds,
         scenes=scenes,
         llm_provider=llm_provider,
+        # Anlatım dili storyboard'a yazılır: ses seçimi ve altyazı buna bakıyor.
+        language=language or load_config().script.language,
     )
     return storyboard, warnings
 
@@ -76,16 +80,21 @@ class StoryboardGenerator:
         pack: SourcePack,
         duration_seconds: int = 60,
         repair_attempts: int = 1,
+        language: str = "",
     ) -> tuple[Storyboard, list[str]]:
         """(storyboard, uyarılar) döner. Doğrulama hatası kalırsa exception."""
-        prompt = build_storyboard_prompt(candidate, facts, pack, duration_seconds)
+        language = language or load_config().script.language
+        prompt = build_storyboard_prompt(
+            candidate, facts, pack, duration_seconds, language=language
+        )
         all_warnings: list[str] = []
         last_errors: list[str] = []
 
         for attempt in range(repair_attempts + 1):
             payload = self.adapter.complete_json(prompt)
             storyboard, parse_warnings = parse_storyboard(
-                payload, candidate, duration_seconds, self.adapter.provider_name
+                payload, candidate, duration_seconds, self.adapter.provider_name,
+                language=language,
             )
             errors, warnings = validate_storyboard(storyboard, pack)
             all_warnings = parse_warnings + warnings
