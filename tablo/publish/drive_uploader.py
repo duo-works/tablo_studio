@@ -125,6 +125,34 @@ def upload_file(
     )
 
 
+def verify_upload(
+    file_id: str, expected_size: int, *, token_file: Path | None = None
+) -> bool:
+    """Drive'daki dosyanın gerçekten eksiksiz durduğunu doğrular.
+
+    Yerel kopyayı silmeden önce ZORUNLU. "İstek hata vermedi" ile "dosya
+    karşıda eksiksiz duruyor" aynı şey değildir ve silme geri alınamaz.
+
+    Ayrıca dosyanın çöp kutusunda olmadığı kontrol edilir: bu klasörde
+    yüklenmiş videoların çöpe taşındığı görüldü, ve çöpteki bir dosya ~30 gün
+    sonra kalıcı siliniyor. Çöpteki kopya yedek sayılmaz.
+    """
+    from googleapiclient.errors import HttpError
+
+    service = _service(token_file)
+    try:
+        meta = service.files().get(fileId=file_id, fields="size,trashed").execute()
+    except HttpError as exc:
+        raise DriveError(f"Drive dosyası okunamadı ({file_id}): {exc}") from exc
+
+    if meta.get("trashed"):
+        return False
+    try:
+        return int(meta.get("size", 0)) == int(expected_size)
+    except (TypeError, ValueError):
+        return False
+
+
 def video_name(slug: str, title: str = "") -> str:
     """Drive'da görünecek dosya adı.
 

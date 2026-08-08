@@ -5,9 +5,12 @@
 #     tamami bosa gider. Uc bagimsiz kosuda biri patlasa digerleri uretir.
 #   - Tek kosuda uc senaryo GPU'yu ~90 dk kesintisiz kilitler.
 #
-# Her kosu `stok_doldur.cmd` -> `stok-doldur --hedef 3 --adet 1` cagirir.
-# Raf zaten doluysa kosu hicbir sey yapmadan cikar; bu yuzden sabah rafta
-# her zaman 3 senaryo bulunur, fazlasi uretilmez.
+# Her kosu `gece_uret.cmd` -> `tablo.cli gece` cagirir: senaryo uretir, sesi
+# ElevenLabs ile yapar, videoyu render eder, Drive'a yukler ve dogrulama
+# sonrasi yerel kopyayi siler.
+#
+# DIKKAT: `stok_doldur.cmd` YALNIZCA senaryo uretir. Gorev ona baglanirsa
+# sabah rafta senaryo bulunur ama Drive'da video bulunmaz.
 #
 # Kaldirmak icin:  .\kur_gece_zamanlayici.ps1 -Kaldir
 
@@ -16,7 +19,7 @@ param([switch]$Kaldir)
 $ErrorActionPreference = "Stop"
 
 $Kok    = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Betik  = Join-Path $Kok "stok_doldur.cmd"
+$Betik  = Join-Path $Kok "gece_uret.cmd"
 $Gorev  = "TabloGeceUretim"
 $Eski   = "TabloStokDoldur"
 
@@ -28,7 +31,7 @@ if ($Kaldir) {
     exit 0
 }
 
-if (-not (Test-Path $Betik)) { Write-Error "stok_doldur.cmd bulunamadi: $Betik" }
+if (-not (Test-Path $Betik)) { Write-Error "gece_uret.cmd bulunamadi: $Betik" }
 
 $eylem = New-ScheduledTaskAction -Execute $Betik
 
@@ -54,7 +57,7 @@ Register-ScheduledTask -TaskName $Gorev -Action $eylem -Trigger $tetikler `
 Write-Host "Gorev kuruldu: $Gorev"
 Write-Host "  Tetikleyiciler : her gun 00:05, 02:00, 03:30"
 Write-Host "  Betik          : $Betik"
-Write-Host "  Log            : $Kok\storage\logs\stok_YYYYAAGG.log"
+Write-Host "  Log            : $Kok\storage\logs\gece_YYYYAAGG.log"
 Write-Host "  Uyandirma      : acik (uyku modundan kalkar; KAPALI bilgisayari acamaz)"
 
 # Eski 4 saatlik gorev acik kalirsa gunduz de uretim yapar ve gece
